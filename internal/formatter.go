@@ -1780,7 +1780,8 @@ func (n *ArrayScanNode) FormatSQL(ctx context.Context) (string, error) {
 
 		array := fmt.Sprintf("json_each(googlesqlite_decode_array(%s))", arrayExpr)
 		var arrayJoinExpr string
-		if m1(n.node.JoinExpr()) != nil {
+		switch {
+		case m1(n.node.JoinExpr()) != nil:
 			arrayJoinExpr, err = newNode(m1(n.node.JoinExpr())).FormatSQL(ctx)
 			if err != nil {
 				return "", err
@@ -1797,7 +1798,10 @@ func (n *ArrayScanNode) FormatSQL(ctx context.Context) (string, error) {
 				array,
 				arrayJoinExpr,
 			)
-		} else {
+		case m1(n.node.IsOuter()):
+			// LEFT JOIN UNNEST needs no condition when it is correlated
+			arrayJoinExpr = fmt.Sprintf("LEFT OUTER JOIN %s ON TRUE", array)
+		default:
 			// If there is no join expression, use a CROSS JOIN
 			arrayJoinExpr = fmt.Sprintf(", %s", array)
 		}
