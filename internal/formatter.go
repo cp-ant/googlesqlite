@@ -789,6 +789,10 @@ func (n *AggregateFunctionCallNode) FormatSQL(ctx context.Context) (string, erro
 	case googlesql.ResolvedNonScalarFunctionCallBaseEnums_NullHandlingModifierIgnoreNulls:
 		opts = append(opts, "googlesqlite_ignore_nulls()")
 	case googlesql.ResolvedNonScalarFunctionCallBaseEnums_NullHandlingModifierRespectNulls:
+	default:
+		if funcName == "googlesqlite_approx_quantiles" {
+			opts = append(opts, "googlesqlite_ignore_nulls()")
+		}
 	}
 	if strings.HasPrefix(funcName, "googlesqlite_") {
 		args = typeBoolArguments(n.node.ResolvedFunctionCallBase, args)

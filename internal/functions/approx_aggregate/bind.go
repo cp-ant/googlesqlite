@@ -28,6 +28,10 @@ func BindApproxQuantiles() func() *helper.Aggregator {
 		fn := &APPROX_QUANTILES{}
 		return helper.NewAggregator(
 			func(args []value.Value, opt *helper.Option) error {
+				// IGNORE NULLS drops a NULL first argument.
+				if len(args) < 2 {
+					return nil
+				}
 				if args[1] == nil {
 					return fmt.Errorf("APPROX_QUANTILES: number must be not null")
 				}

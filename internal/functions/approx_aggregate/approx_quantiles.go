@@ -1,6 +1,7 @@
 package approx_aggregate
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
@@ -25,27 +26,45 @@ func (f *APPROX_QUANTILES) Done() (value.Value, error) {
 	if len(f.values) == 0 {
 		return nil, nil
 	}
-	if f.num == 0 {
-		return &value.ArrayValue{Values: []value.Value{f.values[0]}}, nil
-	}
-	if f.num == 1 {
-		return &value.ArrayValue{Values: []value.Value{f.values[0], f.values[len(f.values)-1]}}, nil
-	}
-	ratio := float64(100) / float64(f.num)
-	length := float64(len(f.values))
-	quantiles := []value.Value{}
-	for i := float64(0); i < 100; i += ratio {
-		fIdx := length * (i / 100)
-		idx := int64(fIdx)
-		if float64(idx) < fIdx {
-			idx += 1
+	var err error
+	slices.SortStableFunc(f.values, func(a, b value.Value) int {
+		order, cmpErr := compare(a, b)
+		if cmpErr != nil {
+			err = cmpErr
 		}
-		if idx > 0 {
-			quantiles = append(quantiles, f.values[idx-1])
-		} else {
-			quantiles = append(quantiles, f.values[idx])
-		}
+		return order
+	})
+	if err != nil {
+		return nil, err
 	}
-	quantiles = append(quantiles, f.values[len(f.values)-1])
+	// The i-th boundary of num is the value of rank ceil(length * i / num),
+	// and the first one the minimum.
+	length := int64(len(f.values))
+	num := max(f.num, 1)
+	quantiles := make([]value.Value, 0, num+1)
+	for i := range num + 1 {
+		rank := max((length*i+num-1)/num, 1)
+		quantiles = append(quantiles, f.values[rank-1])
+	}
 	return &value.ArrayValue{Values: quantiles}, nil
+}
+
+// compare orders a NULL before every other value.
+func compare(a, b value.Value) (int, error) {
+	if a == nil || b == nil {
+		switch {
+		case a != nil:
+			return 1, nil
+		case b != nil:
+			return -1, nil
+		}
+		return 0, nil
+	}
+	if less, err := a.LT(b); err != nil || less {
+		return -1, err
+	}
+	if greater, err := a.GT(b); err != nil || greater {
+		return 1, err
+	}
+	return 0, nil
 }

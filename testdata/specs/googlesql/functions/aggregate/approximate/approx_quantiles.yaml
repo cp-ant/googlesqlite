@@ -6,3 +6,38 @@ cases:
     expected:
       rows:
         - [true]
+  - desc: approx_quantiles example
+    sql: SELECT APPROX_QUANTILES(x, 2) AS approx_quantiles FROM UNNEST([1, 1, 1, 4, 5, 6, 7, 8, 9, 10]) AS x
+    expected:
+      rows:
+        - [[1, 5, 10]]
+  - desc: approx_quantiles OFFSET example
+    sql: SELECT APPROX_QUANTILES(x, 100)[OFFSET(90)] AS percentile_90 FROM UNNEST([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) AS x
+    expected:
+      rows:
+        - [9]
+  - desc: approx_quantiles DISTINCT example
+    sql: SELECT APPROX_QUANTILES(DISTINCT x, 2) AS approx_quantiles FROM UNNEST([1, 1, 1, 4, 5, 6, 7, 8, 9, 10]) AS x
+    expected:
+      rows:
+        - [[1, 6, 10]]
+  - desc: approx_quantiles RESPECT NULLS example
+    sql: SELECT APPROX_QUANTILES(x, 2 RESPECT NULLS) AS approx_quantiles FROM UNNEST([NULL, NULL, 1, 1, 1, 4, 5, 6, 7, 8, 9, 10]) AS x
+    expected:
+      rows:
+        - [[null, 4, 10]]
+  - desc: approx_quantiles DISTINCT RESPECT NULLS example
+    sql: SELECT APPROX_QUANTILES(DISTINCT x, 2 RESPECT NULLS) AS approx_quantiles FROM UNNEST([NULL, NULL, 1, 1, 1, 4, 5, 6, 7, 8, 9, 10]) AS x
+    expected:
+      rows:
+        - [[null, 6, 10]]
+  - desc: approx_quantiles sorts its input and ignores NULLs
+    sql: SELECT APPROX_QUANTILES(x, 4), APPROX_QUANTILES(x, 4 IGNORE NULLS) FROM UNNEST([5, 0, NULL, 100, 3, 0, 42, 7, 0, NULL, 1, 9]) AS x
+    expected:
+      rows:
+        - [[0, 0, 3, 9, 100], [0, 0, 3, 9, 100]]
+  - desc: approx_quantiles of only NULLs is NULL
+    sql: SELECT APPROX_QUANTILES(x, 2) FROM UNNEST([CAST(NULL AS INT64)]) AS x
+    expected:
+      rows:
+        - [null]
