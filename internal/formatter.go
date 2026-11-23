@@ -655,12 +655,20 @@ func (n *FunctionCallNode) formatCaseNoValue(_ context.Context, args []string) (
 
 // formatCaseWithValue lowers a simple CASE expression
 // (CASE value WHEN ... THEN ... [ELSE ...] END).
-func (n *FunctionCallNode) formatCaseWithValue(_ context.Context, args []string) (string, error) {
+func (n *FunctionCallNode) formatCaseWithValue(ctx context.Context, args []string) (string, error) {
 	if len(args) < 2 {
 		return "", fmt.Errorf("not enough arguments for case with value")
 	}
 	val := args[0]
 	args = args[1:]
+	// SQLite would compare the encoded text of two structs, for which two
+	// NULL fields are the same.
+	if isStructTypedExpr(m1(n.node.ArgumentList())[0]) {
+		for i := 0; i < len(args)-1; i += 2 {
+			args[i] = fmt.Sprintf("googlesqlite_equal(%s,%s)", val, args[i])
+		}
+		return n.formatCaseNoValue(ctx, args)
+	}
 	var whenStmts []string
 	for i := 0; i < len(args)-1; i += 2 {
 		whenStmts = append(whenStmts, fmt.Sprintf("WHEN %s THEN %s", args[i], args[i+1]))
@@ -1553,10 +1561,8 @@ func (n *ReplaceFieldNode) FormatSQL(ctx context.Context) (string, error) {
 }
 
 // isStructTypedExpr reports whether the resolved expression's
-// concrete type is STRUCT. The formatter uses this to decide whether
-// to attach `COLLATE googlesqlite_collate` to an IN comparison so
-// the runtime decoder makes the equality positional instead of
-// byte-for-byte (anonymous-struct-field bug, runtime-side fix).
+// concrete type is STRUCT. The formatter uses this to compare decoded
+// structs, field by field, where SQLite would compare their encoded text.
 func isStructTypedExpr(expr googlesql.ResolvedExprNode) bool {
 	if expr == nil {
 		return false
@@ -1594,15 +1600,7 @@ func (n *SubqueryExprNode) FormatSQL(ctx context.Context) (string, error) {
 			), nil
 		}
 	case googlesql.ResolvedSubqueryExprEnums_SubqueryTypeArray:
-		subCols := m1(m1(n.node.Subquery()).MutableColumnList())
-		if len(subCols) == 0 {
-			return "", fmt.Errorf("failed to find computed column names for array subquery")
-		}
-		elem := fmt.Sprintf("`%s`", uniqueColumnName(ctx, subCols[0]))
-		if isBoolExpr(subCols[0]) {
-			elem = typedBoolSQL(elem)
-		}
-		return fmt.Sprintf("(SELECT googlesqlite_array(%s) FROM (%s))", elem, sql), nil
+		return n.formatArray(ctx, sql)
 	case googlesql.ResolvedSubqueryExprEnums_SubqueryTypeExists:
 		return fmt.Sprintf("EXISTS (%s)", sql), nil
 	case googlesql.ResolvedSubqueryExprEnums_SubqueryTypeIn:
@@ -1610,24 +1608,36 @@ func (n *SubqueryExprNode) FormatSQL(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		// SQLite's IN compares values byte-for-byte under the
-		// BINARY collation. For STRUCT values the envelope encodes
-		// the field names in JSON, so two structurally-equal but
-		// differently-named structs (anonymous `(1,'a')` vs named
-		// `STRUCT(1 AS x, 'a' AS y)`) miss each other. Force the
-		// comparison through googlesqlite_collate, which decodes
-		// each side into a StructValue and compares positionally
-		// — matching BigQuery semantics. The collation attached to
-		// the LHS is inherited by the entire IN comparison per
-		// SQLite rules.
+		// SQLite's IN compares the encoded text of two structs, which
+		// holds the field names (so an anonymous `(1,'a')` misses a
+		// named `STRUCT(1 AS x, 'a' AS y)`) and for which two NULL
+		// fields are the same. Compare decoded structs instead.
 		if isStructTypedExpr(m1(n.node.InExpr())) {
-			return fmt.Sprintf("(%s) COLLATE googlesqlite_collate IN (%s)", expr, sql), nil
+			array, err := n.formatArray(ctx, sql)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("googlesqlite_in_array(%s,%s)", expr, array), nil
 		}
 		return fmt.Sprintf("%s IN (%s)", expr, sql), nil
 	case googlesql.ResolvedSubqueryExprEnums_SubqueryTypeLikeAny:
 	case googlesql.ResolvedSubqueryExprEnums_SubqueryTypeLikeAll:
 	}
 	return fmt.Sprintf("(%s)", sql), nil
+}
+
+// formatArray collects the rows of the subquery, formatted as sql, in an
+// ARRAY value.
+func (n *SubqueryExprNode) formatArray(ctx context.Context, sql string) (string, error) {
+	subCols := m1(m1(n.node.Subquery()).MutableColumnList())
+	if len(subCols) == 0 {
+		return "", fmt.Errorf("failed to find computed column names for array subquery")
+	}
+	elem := fmt.Sprintf("`%s`", uniqueColumnName(ctx, subCols[0]))
+	if isBoolExpr(subCols[0]) {
+		elem = typedBoolSQL(elem)
+	}
+	return fmt.Sprintf("(SELECT googlesqlite_array(%s) FROM (%s))", elem, sql), nil
 }
 
 func (n *SingleRowScanNode) FormatSQL(ctx context.Context) (string, error) {

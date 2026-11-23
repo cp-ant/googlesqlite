@@ -5,22 +5,11 @@ import (
 )
 
 func IN(a value.Value, values ...value.Value) (value.Value, error) {
-	if a == nil {
-		return nil, nil
+	cond, err := value.EqualAny(a, values)
+	if err != nil {
+		return nil, err
 	}
-	for _, v := range values {
-		if v == nil {
-			continue
-		}
-		cond, err := a.EQ(v)
-		if err != nil {
-			return nil, err
-		}
-		if cond {
-			return value.BoolValue(true), nil
-		}
-	}
-	return value.BoolValue(false), nil
+	return cond.ToValue(), nil
 }
 
 func BindIn(args ...value.Value) (value.Value, error) {

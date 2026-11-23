@@ -5,9 +5,9 @@ import (
 )
 
 func EQ(a, b value.Value) (value.Value, error) {
-	cond, err := a.EQ(b)
+	cond, err := value.Equal(a, b)
 	if err != nil {
 		return nil, err
 	}
-	return value.BoolValue(cond), nil
+	return cond.ToValue(), nil
 }

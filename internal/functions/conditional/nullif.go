@@ -6,14 +6,11 @@ import (
 )
 
 func NULLIF(expr, exprToMatch value.Value) (value.Value, error) {
-	if expr == nil || exprToMatch == nil {
-		return expr, nil
-	}
-	cond, err := expr.EQ(exprToMatch)
+	cond, err := value.Equal(expr, exprToMatch)
 	if err != nil {
 		return nil, err
 	}
-	if cond {
+	if cond == value.True {
 		return nil, nil
 	}
 	return expr, nil

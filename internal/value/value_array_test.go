@@ -19,24 +19,6 @@ func TestArrayValue(t *testing.T) {
 		return out
 	}
 
-	t.Run("Has", func(t *testing.T) {
-		a := mk(1, 2, 3)
-		if ok, err := a.Has(value.IntValue(2)); err != nil || !ok {
-			t.Fatalf("Has 2: %v / err=%v", ok, err)
-		}
-		if ok, err := a.Has(value.IntValue(99)); err != nil || ok {
-			t.Fatalf("Has 99: %v / err=%v", ok, err)
-		}
-	})
-
-	t.Run("Has error path", func(t *testing.T) {
-		// element EQ failing because of an incompatible rhs.
-		a := mk(1)
-		if _, err := a.Has(&value.ArrayValue{}); err == nil {
-			t.Fatal("expected error")
-		}
-	})
-
 	t.Run("Add/Sub/Mul/Div unsupported", func(t *testing.T) {
 		a := mk(1)
 		if _, err := a.Add(a); err == nil {

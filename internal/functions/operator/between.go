@@ -5,19 +5,30 @@ import (
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
+// BETWEEN is start <= target AND target <= end in three-valued logic: a
+// bound that fails decides the result even when the other one is NULL.
 func BETWEEN(target, start, end value.Value) (value.Value, error) {
-	greaterThanStart, err := target.GTE(start)
-	if err != nil {
-		return nil, err
+	if target == nil {
+		return nil, nil
 	}
-	lessThanEnd, err := target.LTE(end)
-	if err != nil {
-		return nil, err
+	var bounds [2]value.Value
+	if start != nil {
+		cond, err := target.GTE(start)
+		if err != nil {
+			return nil, err
+		}
+		bounds[0] = value.BoolValue(cond)
 	}
-
-	return value.BoolValue(greaterThanStart && lessThanEnd), nil
+	if end != nil {
+		cond, err := target.LTE(end)
+		if err != nil {
+			return nil, err
+		}
+		bounds[1] = value.BoolValue(cond)
+	}
+	return AND(bounds[:]...)
 }
 
-// BindBetween short-circuits to NULL when any operand is NULL, per
-// GoogleSQL three-valued logic (NULL, not FALSE).
-var BindBetween = helper.Scalar3(BETWEEN)
+// BindBetween observes NULL itself for three-valued logic, so it must
+// use the KeepNull variant.
+var BindBetween = helper.Scalar3KeepNull(BETWEEN)

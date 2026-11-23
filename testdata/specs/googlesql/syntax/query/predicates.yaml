@@ -16,6 +16,46 @@ cases:
     expected:
       rows:
         - [true]
+  - desc: BETWEEN is the conjunction of its two bounds when one of them is NULL
+    sql: SELECT 1 BETWEEN 2 AND n, 1 NOT BETWEEN 2 AND n, 1 BETWEEN n AND 0, 1 NOT BETWEEN n AND 0, 1 BETWEEN 0 AND n, 1 BETWEEN n AND 2, n BETWEEN 0 AND 1 FROM (SELECT CAST(NULL AS INT64) AS n)
+    expected:
+      rows:
+        - [false, true, false, true, null, null, null]
+  - desc: IN a list that holds a NULL is TRUE or NULL
+    sql: SELECT 'a' IN ('b', n), 'a' NOT IN ('b', n), 'b' IN (n, 'b'), 'b' NOT IN (n, 'b'), n IN ('a'), n NOT IN ('a'), IFNULL('a' IN ('b', n), TRUE), ('a' NOT IN ('b', n)) IS NOT TRUE FROM (SELECT CAST(NULL AS STRING) AS n)
+    expected:
+      rows:
+        - [null, null, true, false, null, null, true, true]
+  - desc: IN UNNEST of an array that holds a NULL is TRUE or NULL
+    sql: SELECT 'a' IN UNNEST(['b', n]), 'a' NOT IN UNNEST(['b', n]), 'b' IN UNNEST([n, 'b']), 'b' NOT IN UNNEST([n, 'b']), n IN UNNEST(['a']), n NOT IN UNNEST(['a']) FROM (SELECT CAST(NULL AS STRING) AS n)
+    expected:
+      rows:
+        - [null, null, true, false, null, null]
+  - desc: IN UNNEST of an empty or NULL array is FALSE
+    sql: SELECT 'a' IN UNNEST(e), n IN UNNEST(e), n NOT IN UNNEST(e), 'a' IN UNNEST(z), n IN UNNEST(z) FROM (SELECT CAST(NULL AS STRING) AS n, ARRAY<STRING>[] AS e, CAST(NULL AS ARRAY<STRING>) AS z)
+    expected:
+      rows:
+        - [false, false, true, false, false]
+  - desc: IN with a NULL keeps no row under NOT IN
+    sql: SELECT COUNT(*) FROM UNNEST([1, 2, NULL]) AS x WHERE x NOT IN (2, NULL)
+    expected:
+      rows:
+        - [0]
+  - desc: IN with multi-part keys, one part NULL
+    sql: SELECT (1, 3) IN ((1, n)), (1, 3) NOT IN ((1, 2), (1, n)), (1, 3) IN ((1, 2), (3, n)), (1, n) IN ((1, n)), (1, 2) IN ((1, n), (1, 2)) FROM (SELECT CAST(NULL AS INT64) AS n)
+    expected:
+      rows:
+        - [null, null, false, null, true]
+  - desc: IN subquery with multi-part keys, one part NULL
+    sql: SELECT (1, 3) IN (SELECT (1, n)), (1, 3) NOT IN (SELECT (1, n)), (2, 3) IN (SELECT (1, n)), (1, n) IN (SELECT (1, n)), (1, n) IN (SELECT (1, n) FROM UNNEST([1]) WHERE FALSE) FROM (SELECT CAST(NULL AS INT64) AS n)
+    expected:
+      rows:
+        - [null, null, false, null, false]
+  - desc: STRUCT equality with a NULL field
+    sql: SELECT (1, n) = (1, n), (1, n) != (1, n), (1, n) = (2, n), (1, n) != (2, n), (1, (2, n)) = (1, (2, n)), NULLIF((1, n), (1, n)) IS NULL, CASE (1, n) WHEN (1, n) THEN 'equal' WHEN (1, 2) THEN 'two' ELSE 'other' END, CASE (1, 2) WHEN (1, n) THEN 'equal' WHEN (1, 2) THEN 'two' END FROM (SELECT CAST(NULL AS INT64) AS n)
+    expected:
+      rows:
+        - [null, null, false, true, null, false, "other", "two"]
   - desc: IS NULL / IS NOT NULL
     sql: SELECT NULL IS NULL AS is_null_yes, 1 IS NULL AS is_null_no, 1 IS NOT NULL AS not_null
     expected:

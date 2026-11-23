@@ -5,9 +5,15 @@ import (
 )
 
 func NOT_EQ(a, b value.Value) (value.Value, error) {
-	cond, err := a.EQ(b)
+	cond, err := value.Equal(a, b)
 	if err != nil {
 		return nil, err
 	}
-	return value.BoolValue(!cond), nil
+	switch cond {
+	case value.True:
+		return value.BoolValue(false), nil
+	case value.False:
+		return value.BoolValue(true), nil
+	}
+	return nil, nil
 }

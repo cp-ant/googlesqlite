@@ -108,6 +108,17 @@ func Scalar2KeepNull(fn func(a, b value.Value) (value.Value, error)) BindFunctio
 	}
 }
 
+// Scalar3KeepNull wraps a 3-arg semantic function that needs to
+// observe NULL itself (e.g. BETWEEN).
+func Scalar3KeepNull(fn func(a, b, c value.Value) (value.Value, error)) BindFunction {
+	return func(args ...value.Value) (value.Value, error) {
+		if err := scalarArity(args, 3); err != nil {
+			return nil, err
+		}
+		return fn(args[0], args[1], args[2])
+	}
+}
+
 // ScalarNKeepNull wraps a variadic semantic function that needs to
 // observe NULLs itself (e.g. COALESCE).
 func ScalarNKeepNull(fn func(...value.Value) (value.Value, error)) BindFunction {

@@ -129,13 +129,28 @@ func TestArrayIn(t *testing.T) {
 	if got != value.BoolValue(false) {
 		t.Errorf("miss = %v; want false", got)
 	}
-	// NULL IN UNNEST([1]) -> false (helper.ExistsNull short-circuit)
-	got, err = arrayfn.BindInArray(nil, arr(value.IntValue(1)))
-	if err != nil {
-		t.Fatalf("BindInArray null: %v", err)
-	}
-	if got != value.BoolValue(false) {
-		t.Errorf("null = %v; want false", got)
+	// An empty or NULL array holds no elements, so FALSE comes before the
+	// NULL of a NULL search value or element.
+	for _, tc := range []struct {
+		name   string
+		search value.Value
+		array  value.Value
+		want   value.Value
+	}{
+		{"NULL search value", nil, arr(value.IntValue(1)), nil},
+		{"NULL search value, empty array", nil, arr(), value.BoolValue(false)},
+		{"NULL search value, NULL array", nil, nil, value.BoolValue(false)},
+		{"NULL array", value.IntValue(1), nil, value.BoolValue(false)},
+		{"NULL element, no match", value.IntValue(1), arr(value.IntValue(2), nil), nil},
+		{"match after a NULL element", value.IntValue(1), arr(nil, value.IntValue(1)), value.BoolValue(true)},
+	} {
+		got, err := arrayfn.BindInArray(tc.search, tc.array)
+		if err != nil {
+			t.Fatalf("BindInArray %s: %v", tc.name, err)
+		}
+		if got != tc.want {
+			t.Errorf("%s = %v; want %v", tc.name, got, tc.want)
+		}
 	}
 }
 
