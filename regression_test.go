@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -2371,6 +2372,37 @@ func TestRegression_InUnnestArrayParam(t *testing.T) {
 	for i := range got {
 		if got[i] != want[i] {
 			t.Fatalf("got %v want %v", got, want)
+		}
+	}
+}
+
+// SQLite takes at most 1000 arguments per call, so a longer IN list or array
+// is spread over several calls.
+func TestRegression_MoreElementsThanSQLiteArguments(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("googlesqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	for _, n := range []int{999, 1000, 1001, 2500} {
+		elems := make([]string, n)
+		for i := range elems {
+			elems[i] = fmt.Sprintf("c + %d", i)
+		}
+		list := strings.Join(elems, ", ")
+		var first, last, miss, notMiss, length int64
+		var withNull sql.NullBool
+		if err := db.QueryRowContext(ctx, fmt.Sprintf(
+			"SELECT IF(c IN (%[1]s), 1, 0), IF(c + %[2]d IN (%[1]s), 1, 0), IF(c - 1 IN (%[1]s), 1, 0), IF(c - 1 NOT IN (%[1]s), 1, 0), c - 1 IN (NULL, %[1]s), ARRAY_LENGTH([%[1]s]) FROM (SELECT 7 AS c)",
+			list, n-1,
+		)).Scan(&first, &last, &miss, &notMiss, &withNull, &length); err != nil {
+			t.Errorf("%d elements: %v", n, err)
+			continue
+		}
+		if first != 1 || last != 1 || miss != 0 || notMiss != 1 || withNull.Valid || length != int64(n) {
+			t.Errorf("%d elements: first %d, last %d, miss %d, not in %d, with NULL %v, length %d", n, first, last, miss, notMiss, withNull, length)
 		}
 	}
 }

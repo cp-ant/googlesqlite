@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -419,11 +420,37 @@ func (n *FunctionCallNode) FormatSQL(ctx context.Context) (string, error) {
 	if strings.HasPrefix(funcName, "googlesqlite_") {
 		args = typeBoolArguments(n.node.ResolvedFunctionCallBase, args)
 	}
+	if len(args) > maxFunctionArgs {
+		switch funcName {
+		case "googlesqlite_in", "googlesqlite_safe_in":
+			return splitCall(funcName, args[:1], args[1:], "googlesqlite_or"), nil
+		case "googlesqlite_make_array", "googlesqlite_safe_make_array":
+			return splitCall(funcName, nil, args, "googlesqlite_array_concat"), nil
+		}
+	}
 	return fmt.Sprintf(
 		"%s(%s)",
 		funcName,
 		strings.Join(args, ","),
 	), nil
+}
+
+// maxFunctionArgs is SQLite's default SQLITE_MAX_FUNCTION_ARG.
+const maxFunctionArgs = 1000
+
+// splitCall spreads args over as many calls of funcName as SQLite's argument
+// limit needs, passes leading to each of them, and combines their results
+// with one call of combiner.
+func splitCall(funcName string, leading, args []string, combiner string) string {
+	var calls []string
+	for chunk := range slices.Chunk(args, maxFunctionArgs-len(leading)) {
+		calls = append(calls, fmt.Sprintf(
+			"%s(%s)",
+			funcName,
+			strings.Join(append(slices.Clone(leading), chunk...), ","),
+		))
+	}
+	return fmt.Sprintf("%s(%s)", combiner, strings.Join(calls, ","))
 }
 
 // formatFromProto lowers FROM_PROTO. It takes a proto-typed argument
