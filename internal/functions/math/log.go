@@ -1,6 +1,7 @@
 package math
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
@@ -12,15 +13,14 @@ func LOG(x, y value.Value) (value.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	yi, err := x.ToInt64()
+	base, err := y.ToFloat64()
 	if err != nil {
 		return nil, err
 	}
-	yiInt, err := helper.SafeInt(yi)
-	if err != nil {
-		return nil, err
+	if xf <= 0 || base <= 0 || base == 1 {
+		return nil, fmt.Errorf("LOG: floating point error in function LOG(%v, %v)", xf, base)
 	}
-	return value.FloatValue(math.Ldexp(xf, yiInt)), nil
+	return value.FloatValue(math.Log(xf) / math.Log(base)), nil
 }
 
 var BindLog = helper.ScalarN(func(args ...value.Value) (value.Value, error) {

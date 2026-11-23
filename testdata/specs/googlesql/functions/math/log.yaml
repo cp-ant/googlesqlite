@@ -6,3 +6,8 @@ cases:
     expected:
       rows:
         - [1.0]
+  - desc: LOG with a base
+    sql: SELECT LOG(100.0, 10.0), LOG(8, 2), LOG(0.5, 2), LOG(CAST(NULL AS FLOAT64), 2), LOG(8, CAST(NULL AS FLOAT64))
+    expected:
+      rows:
+        - [2.0, 3.0, -1.0, null, null]
