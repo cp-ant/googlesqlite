@@ -1,6 +1,9 @@
 package date
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
@@ -8,8 +11,11 @@ import (
 // `step interval` (e.g. step=1, interval="DAY"). Used by
 // GENERATE_DATE_ARRAY.
 func generateDateArray(start, end value.Value, step int, interval string) (value.Value, error) {
-	if start == nil || end == nil || step == 0 {
+	if start == nil || end == nil {
 		return nil, nil
+	}
+	if step == 0 {
+		return nil, fmt.Errorf("GENERATE_DATE_ARRAY: step cannot be 0")
 	}
 	isLT, err := start.LTE(end)
 	if err != nil {
@@ -25,7 +31,7 @@ func generateDateArray(start, end value.Value, step int, interval string) (value
 	cur := start
 	for {
 		arr.Values = append(arr.Values, cur)
-		after, err := cur.(value.DateValue).AddDateWithInterval(step, interval)
+		after, err := DATE_ADD(time.Time(cur.(value.DateValue)), int64(step), interval)
 		if err != nil {
 			return nil, err
 		}

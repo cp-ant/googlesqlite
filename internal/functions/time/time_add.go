@@ -11,17 +11,25 @@ import (
 func TIME_ADD(t time.Time, v int64, part string) (value.Value, error) {
 	switch part {
 	case "MICROSECOND":
-		return value.TimeValue(t.Add(time.Duration(v) * time.Microsecond)), nil
+		return addDuration(t, v, time.Microsecond)
 	case "MILLISECOND":
-		return value.TimeValue(t.Add(time.Duration(v) * time.Millisecond)), nil
+		return addDuration(t, v, time.Millisecond)
 	case "SECOND":
-		return value.TimeValue(t.Add(time.Duration(v) * time.Second)), nil
+		return addDuration(t, v, time.Second)
 	case "MINUTE":
-		return value.TimeValue(t.Add(time.Duration(v) * time.Minute)), nil
+		return addDuration(t, v, time.Minute)
 	case "HOUR":
-		return value.TimeValue(t.Add(time.Duration(v) * time.Hour)), nil
+		return addDuration(t, v, time.Hour)
 	}
 	return nil, fmt.Errorf("TIME_ADD: unexpected part value %s", part)
+}
+
+func addDuration(t time.Time, v int64, unit time.Duration) (value.Value, error) {
+	sum, err := helper.AddDuration(t, v, unit)
+	if err != nil {
+		return nil, err
+	}
+	return value.TimeValue(sum), nil
 }
 
 var BindTimeAdd = helper.Scalar3(func(a, b, c value.Value) (value.Value, error) {

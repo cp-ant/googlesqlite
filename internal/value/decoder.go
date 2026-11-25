@@ -86,6 +86,9 @@ func DecodeValue(v any) (Value, error) {
 	case encodedBoolLayouts[1]:
 		return BoolValue(true), nil
 	}
+	if text, ok := decodePlainString(s); ok {
+		return text, nil
+	}
 	// Try the canonical base64-of-JSON envelope first. If either step
 	// fails the input is most likely a raw SQL string literal (e.g.
 	// `'int32'`, `'date'`, `'bytes'`) that the formatter inlined

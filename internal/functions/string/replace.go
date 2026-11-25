@@ -23,6 +23,9 @@ func REPLACE(originalValue, fromValue, toValue value.Value) (value.Value, error)
 		if err != nil {
 			return nil, err
 		}
+		if from == "" {
+			return originalValue, nil
+		}
 		return value.StringValue(strings.ReplaceAll(v, from, to)), nil
 	case value.BytesValue:
 		v, err := originalValue.ToBytes()
@@ -36,6 +39,9 @@ func REPLACE(originalValue, fromValue, toValue value.Value) (value.Value, error)
 		to, err := toValue.ToBytes()
 		if err != nil {
 			return nil, err
+		}
+		if len(from) == 0 {
+			return originalValue, nil
 		}
 		return value.BytesValue(bytes.ReplaceAll(v, from, to)), nil
 	}

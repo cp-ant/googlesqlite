@@ -146,32 +146,19 @@ func printableChar(v byte) bool {
 }
 
 func (bv BytesValue) Format(verb rune) string {
-	switch verb {
-	case 't':
-		var ret strings.Builder
-		for _, b := range bv {
-			if printableChar(b) {
-				fmt.Fprintf(&ret, "%c", b)
-			} else {
-				fmt.Fprintf(&ret, "\\x%02x", b)
-			}
-		}
-		return ret.String()
-	case 'T':
-		var ret strings.Builder
-		ret.WriteString(`b"`)
-		for _, b := range bv {
-			if printableChar(b) {
-				fmt.Fprintf(&ret, "%c", b)
-			} else {
-				fmt.Fprintf(&ret, "\\x%02x", b)
-			}
-		}
-		ret.WriteString(`"`)
-		return ret.String()
+	if verb == 'T' {
+		return "b" + quoteLiteral(bv, escapeByte)
 	}
-	v, _ := bv.ToString()
-	return v
+	var ret strings.Builder
+	for _, b := range bv {
+		if b == '"' || b == '\'' {
+			ret.WriteByte('\\')
+			ret.WriteByte(b)
+			continue
+		}
+		escapeByte(&ret, b)
+	}
+	return ret.String()
 }
 
 func (bv BytesValue) Interface() any {

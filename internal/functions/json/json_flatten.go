@@ -20,7 +20,7 @@ func JSON_FLATTEN(args ...value.Value) (value.Value, error) {
 	if args[0] == nil {
 		return nil, nil
 	}
-	body, err := args[0].ToJSON()
+	body, err := value.JSONText(args[0], value.JSONEncoding{Canonical: true})
 	if err != nil {
 		return nil, err
 	}

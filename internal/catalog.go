@@ -143,6 +143,8 @@ func newSimpleCatalog(name string) *googlesql.SimpleCatalog {
 			// Encryption feature flag — not on by default in
 			// NewLanguageOptionsMaximumFeatures.
 			googlesql.LanguageFeatureFeatureEncryption,
+			// LIKE ANY / SOME / ALL over UNNEST(array).
+			googlesql.LanguageFeatureFeatureLikeAnySomeAllArray,
 			// GoogleSQL proto-reflection feature flags. Enabling
 			// these on the catalog-construction options ensures the
 			// proto family is included in the builtin function set

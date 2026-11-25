@@ -3,25 +3,21 @@ package value
 import (
 	"fmt"
 	"regexp"
-	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
 
 var (
-	timeZoneOffsetPartialPattern = regexp.MustCompile(`([-+]\d{2})`)
-	timeZoneOffsetPattern        = regexp.MustCompile(`([-+]\d{2}):(\d{2})`)
-	locationCacheMap             = map[string]*time.Location{}
-	locationCacheMu              sync.RWMutex
+	timeZoneOffsetPattern = regexp.MustCompile(`^(?:UTC)?([-+])(\d{1,2})(?::?(\d{1,2}))?$`)
+	locationCacheMap      = map[string]*time.Location{}
+	locationCacheMu       sync.RWMutex
 )
 
 func getCachedLocation(timeZone string) *time.Location {
 	locationCacheMu.RLock()
 	defer locationCacheMu.RUnlock()
 	if loc, exists := locationCacheMap[timeZone]; exists {
-		return loc
-	}
-	if loc, exists := locationCacheMap[fmt.Sprintf("UTC%s", timeZone)]; exists {
 		return loc
 	}
 	return nil
@@ -37,43 +33,28 @@ func toLocation(timeZone string) (*time.Location, error) {
 	if loc := getCachedLocation(timeZone); loc != nil {
 		return loc, nil
 	}
-	if matched := timeZoneOffsetPattern.FindAllStringSubmatch(timeZone, -1); len(matched) != 0 && len(matched[0]) == 3 {
-		offsetHour := matched[0][1]
-		offsetMin := matched[0][2]
-		// The regexp captures at most a sign plus two digits, so the
-		// parsed values always fit in 32 bits; parsing with a 32-bit
-		// width keeps the int conversions below provably in range.
-		hour, err := strconv.ParseInt(offsetHour, 10, 32)
-		if err != nil {
-			return nil, err
-		}
-		min, err := strconv.ParseInt(offsetMin, 10, 32)
-		if err != nil {
-			return nil, err
-		}
-		locName := fmt.Sprintf("UTC%s", timeZone)
-		loc := time.FixedZone(locName, int(hour)*60*60+int(min)*60)
-		setLocationCache(locName, loc)
-		return loc, nil
-	}
-	if matched := timeZoneOffsetPartialPattern.FindAllStringSubmatch(timeZone, -1); len(matched) != 0 && len(matched[0]) == 2 {
-		offset := matched[0][1]
-		hour, err := strconv.ParseInt(offset, 10, 32)
-		if err != nil {
-			return nil, err
-		}
-		locName := fmt.Sprintf("UTC%s", timeZone)
-		loc := time.FixedZone(locName, int(hour)*60*60)
-		setLocationCache(locName, loc)
-		return loc, nil
-	}
-
-	loc, err := time.LoadLocation(timeZone)
+	loc, err := loadLocation(timeZone)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load location from %s: %w", timeZone, err)
 	}
 	setLocationCache(timeZone, loc)
 	return loc, nil
+}
+
+func loadLocation(timeZone string) (*time.Location, error) {
+	m := timeZoneOffsetPattern.FindStringSubmatch(timeZone)
+	if m == nil {
+		return time.LoadLocation(timeZone)
+	}
+	hour, minute := atoi(m[2]), atoi(m[3])
+	if hour > 14 || minute > 59 {
+		return nil, fmt.Errorf("the offset is out of range")
+	}
+	offset := hour*60*60 + minute*60
+	if m[1] == "-" {
+		offset = -offset
+	}
+	return time.FixedZone("UTC"+strings.TrimPrefix(timeZone, "UTC"), offset), nil
 }
 
 func modifyTimeZone(t time.Time, loc *time.Location) (time.Time, error) {

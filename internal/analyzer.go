@@ -130,6 +130,10 @@ var enabledLanguageFeatures = []googlesql.LanguageFeature{
 	// be feature flags we had not enabled. Enable them here so
 	// the analyzer accepts the syntax / function name; runtime
 	// support is still required separately for some.
+	googlesql.LanguageFeatureFeatureLikeAnySomeAllArray,
+	googlesql.LanguageFeatureFeatureV14BareArrayAccess,
+	googlesql.LanguageFeatureFeatureV12GroupByArray,
+	googlesql.LanguageFeatureFeatureV12GroupByStruct,
 	googlesql.LanguageFeatureFeatureJsonMutatorFunctions,
 	googlesql.LanguageFeatureFeatureRangeType,
 	googlesql.LanguageFeatureFeatureWithRecursive,
@@ -343,6 +347,14 @@ func newAnalyzerOptions() (*googlesql.AnalyzerOptions, error) {
 	if opt == nil {
 		return nil, fmt.Errorf("failed to initialize analyzer options: %w", optErr)
 	}
+	utc, err := utcTimeZone()
+	if err != nil {
+		return nil, err
+	}
+	// The analyzer's own default is America/Los_Angeles.
+	if err := opt.SetDefaultTimeZone(utc); err != nil {
+		return nil, fmt.Errorf("failed to set the default time zone: %w", err)
+	}
 	opt.SetAllowUndeclaredParameters(true)
 	opt.SetLanguage(langOpt)
 	opt.SetParseLocationRecordType(googlesql.ParseLocationRecordTypeParseLocationRecordFullNodeScope)
@@ -501,6 +513,10 @@ func (a *Analyzer) AddNamePath(path string) error {
 	return a.namePath.addPath(path)
 }
 
+// pseudoColumnAlias matches a query that gives one of its own columns the
+// name of an ingestion-time pseudo column.
+var pseudoColumnAlias = regexp.MustCompile("(?i)\\bAS\\s+`?(_PARTITIONTIME|_PARTITIONDATE)\\b")
+
 // applyIngestionPartitionRewrite makes ingestion-time partition
 // references (`_PARTITIONTIME`, `_PARTITIONDATE`) acceptable to the
 // upstream analyzer, which would otherwise reject them as
@@ -522,13 +538,18 @@ func (a *Analyzer) AddNamePath(path string) error {
 //     time should track it themselves.
 //
 // String literals and backtick-quoted identifiers are skipped so
-// embedded tokens (`'... _PARTITIONTIME ...'`) remain untouched.
+// embedded tokens (`'... _PARTITIONTIME ...'`) remain untouched, and a name
+// that the query gives to a column of its own is that column throughout.
 func applyIngestionPartitionRewrite(query string) string {
 	if strings.Contains(query, "PARTITION") || strings.Contains(query, "partition") {
 		query = stripPartitionByClause(query)
 	}
 	if !strings.Contains(query, "_PARTITION") {
 		return query
+	}
+	ownColumns := map[string]bool{}
+	for _, match := range pseudoColumnAlias.FindAllStringSubmatch(query, -1) {
+		ownColumns[strings.ToUpper(match[1])] = true
 	}
 	var b strings.Builder
 	b.Grow(len(query))
@@ -559,10 +580,11 @@ func applyIngestionPartitionRewrite(query string) string {
 				j++
 			}
 			word := query[i:j]
-			switch strings.ToUpper(word) {
-			case "_PARTITIONTIME":
+			pseudo := strings.ToUpper(word)
+			switch {
+			case pseudo == "_PARTITIONTIME" && !ownColumns[pseudo]:
 				b.WriteString("CURRENT_TIMESTAMP()")
-			case "_PARTITIONDATE":
+			case pseudo == "_PARTITIONDATE" && !ownColumns[pseudo]:
 				b.WriteString("CURRENT_DATE()")
 			default:
 				b.WriteString(word)

@@ -23,7 +23,7 @@ func SUBSTR(val value.Value, pos int64, length *int64) (value.Value, error) {
 		}
 		startIdx := actualPos
 		endIdx := min(actualPos+actualLen, runesLen)
-		return value.StringValue(v[startIdx:endIdx]), nil
+		return value.StringValue(runes[startIdx:endIdx]), nil
 	case value.BytesValue:
 		v, err := val.ToBytes()
 		if err != nil {

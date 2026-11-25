@@ -11,15 +11,15 @@ import (
 func TIMESTAMP_SUB(t time.Time, v int64, part string) (value.Value, error) {
 	switch part {
 	case "MICROSECOND":
-		return value.TimestampValue(t.Add(-time.Duration(v) * time.Microsecond)), nil
+		return addDuration(t, -v, time.Microsecond)
 	case "MILLISECOND":
-		return value.TimestampValue(t.Add(-time.Duration(v) * time.Millisecond)), nil
+		return addDuration(t, -v, time.Millisecond)
 	case "SECOND":
-		return value.TimestampValue(t.Add(-time.Duration(v) * time.Second)), nil
+		return addDuration(t, -v, time.Second)
 	case "MINUTE":
-		return value.TimestampValue(t.Add(-time.Duration(v) * time.Minute)), nil
+		return addDuration(t, -v, time.Minute)
 	case "HOUR":
-		return value.TimestampValue(t.Add(-time.Duration(v) * time.Hour)), nil
+		return addDuration(t, -v, time.Hour)
 	case "DAY":
 		n, err := helper.SafeInt(v)
 		if err != nil {

@@ -6,11 +6,7 @@ import (
 )
 
 func PARSE_TIMESTAMP(format, date string) (value.Value, error) {
-	t, err := helper.ParseTimeFormat(format, date, helper.FormatTypeTimestamp)
-	if err != nil {
-		return nil, err
-	}
-	return value.TimestampValue(*t), nil
+	return PARSE_TIMESTAMP_WITH_TIMEZONE(format, date, "UTC")
 }
 
 func BindParseTimestamp(args ...value.Value) (value.Value, error) {

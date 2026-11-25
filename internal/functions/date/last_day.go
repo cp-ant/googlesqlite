@@ -9,31 +9,23 @@ import (
 )
 
 func LAST_DAY(t time.Time, part string) (value.Value, error) {
+	start, err := truncateDate(t, part)
+	if err != nil {
+		return nil, fmt.Errorf("LAST_DAY: %w", err)
+	}
+	if _, ok := helper.WeekPartToOffset[part]; ok {
+		return value.DateValue(start.AddDate(0, 0, 6)), nil
+	}
 	switch part {
-	case "YEAR":
-		return value.DateValue(time.Date(t.Year()+1, time.Month(1), 0, 0, 0, 0, 0, t.Location())), nil
-	case "QUARTER":
-		return nil, fmt.Errorf("LAST_DAY: unimplemented QUARTER part")
 	case "MONTH":
-		return value.DateValue(t.AddDate(0, 1, -t.Day())), nil
-	case "WEEK":
-		return value.DateValue(t.AddDate(0, 0, 6-int(t.Weekday()))), nil
-	case "WEEK_MONDAY":
-		return value.DateValue(t.AddDate(0, 0, 7-int(t.Weekday()))), nil
-	case "WEEK_TUESDAY":
-		return value.DateValue(t.AddDate(0, 0, 8-int(t.Weekday()))), nil
-	case "WEEK_WEDNESDAY":
-		return value.DateValue(t.AddDate(0, 0, 9-int(t.Weekday()))), nil
-	case "WEEK_THURSDAY":
-		return value.DateValue(t.AddDate(0, 0, 10-int(t.Weekday()))), nil
-	case "WEEK_FRIDAY":
-		return value.DateValue(t.AddDate(0, 0, 11-int(t.Weekday()))), nil
-	case "WEEK_SATURDAY":
-		return value.DateValue(t.AddDate(0, 0, 12-int(t.Weekday()))), nil
-	case "ISOWEEK":
-		return value.DateValue(t.AddDate(0, 0, 6-int(t.Weekday()))), nil
+		return value.DateValue(start.AddDate(0, 1, -1)), nil
+	case "QUARTER":
+		return value.DateValue(start.AddDate(0, 3, -1)), nil
+	case "YEAR":
+		return value.DateValue(start.AddDate(1, 0, -1)), nil
 	case "ISOYEAR":
-		return value.DateValue(time.Date(t.Year()+1, time.Month(1), 0, 0, 0, 0, 0, t.Location())), nil
+		year, _ := t.ISOWeek()
+		return value.DateValue(helper.ISOYearStart(year+1).AddDate(0, 0, -1)), nil
 	}
 	return nil, fmt.Errorf("LAST_DAY: unexpected part %s", part)
 }

@@ -1,6 +1,8 @@
 package timestamp
 
 import (
+	"fmt"
+	"math"
 	"time"
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
@@ -8,7 +10,10 @@ import (
 )
 
 func TIMESTAMP_SECONDS(sec int64) (value.Value, error) {
-	return value.TimestampValue(time.Unix(sec, 0)), nil
+	if sec > math.MaxInt64/1000000 || sec < math.MinInt64/1000000 {
+		return nil, fmt.Errorf("TIMESTAMP_SECONDS: %d is out of range", sec)
+	}
+	return value.TimestampValue(time.UnixMicro(sec * 1000000)), nil
 }
 
 var BindTimestampSeconds = helper.Scalar1(func(a value.Value) (value.Value, error) {

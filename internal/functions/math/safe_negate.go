@@ -5,9 +5,5 @@ import (
 )
 
 func SAFE_NEGATE(x value.Value) (value.Value, error) {
-	xv, err := x.ToFloat64()
-	if err != nil {
-		return nil, err
-	}
-	return value.FloatValue(-xv), nil
+	return safely(UNARY_MINUS(x))
 }

@@ -217,7 +217,11 @@ func (sv *StructValue) Format(verb rune) string {
 		}
 		elems = append(elems, v.Format(verb))
 	}
-	return fmt.Sprintf("(%s)", strings.Join(elems, ", "))
+	fields := fmt.Sprintf("(%s)", strings.Join(elems, ", "))
+	if verb == 'T' && len(elems) < 2 {
+		return "STRUCT" + fields
+	}
+	return fields
 }
 
 func (sv *StructValue) Interface() any {

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goccy/go-json"
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
@@ -111,11 +110,13 @@ func jsonSetAtPath(node any, segs []pathSegment, val any) any {
 			return v
 		case []any:
 			if seg.arrayIndex {
-				if seg.index >= 0 && seg.index < len(v) {
-					v[seg.index] = val
-				} else if seg.index == len(v) {
-					v = append(v, val)
+				if seg.index < 0 {
+					return v
 				}
+				for seg.index >= len(v) {
+					v = append(v, nil)
+				}
+				v[seg.index] = val
 			}
 			return v
 		case nil:
@@ -157,8 +158,8 @@ func jsonSetAtPath(node any, segs []pathSegment, val any) any {
 
 // JSON_REMOVE removes one or more path expressions from a JSON value.
 func JSON_REMOVE(jsonText string, paths []string) (value.Value, error) {
-	var node any
-	if err := json.Unmarshal([]byte(jsonText), &node); err != nil {
+	node, err := decodeJSON(jsonText)
+	if err != nil {
 		return nil, err
 	}
 	for _, p := range paths {
@@ -168,11 +169,7 @@ func JSON_REMOVE(jsonText string, paths []string) (value.Value, error) {
 		}
 		node = jsonRemoveAtPath(node, segs)
 	}
-	out, err := json.Marshal(node)
-	if err != nil {
-		return nil, err
-	}
-	return value.JsonValue(string(out)), nil
+	return encodeJSON(node)
 }
 
 // JSON_SET sets one or more (path, value) pairs on a JSON value.
@@ -181,8 +178,8 @@ func JSON_SET(jsonText string, pairs []value.Value) (value.Value, error) {
 	if len(pairs)%2 != 0 {
 		return nil, fmt.Errorf("JSON_SET: path/value pairs must be even, got %d", len(pairs))
 	}
-	var node any
-	if err := json.Unmarshal([]byte(jsonText), &node); err != nil {
+	node, err := decodeJSON(jsonText)
+	if err != nil {
 		return nil, err
 	}
 	for i := 0; i < len(pairs); i += 2 {
@@ -194,21 +191,17 @@ func JSON_SET(jsonText string, pairs []value.Value) (value.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		raw, err := pairs[i+1].ToJSON()
+		raw, err := value.JSONText(pairs[i+1], value.JSONEncoding{Canonical: true})
 		if err != nil {
 			return nil, err
 		}
-		var val any
-		if err := json.Unmarshal([]byte(raw), &val); err != nil {
+		val, err := decodeJSON(raw)
+		if err != nil {
 			return nil, err
 		}
 		node = jsonSetAtPath(node, segs, val)
 	}
-	out, err := json.Marshal(node)
-	if err != nil {
-		return nil, err
-	}
-	return value.JsonValue(string(out)), nil
+	return encodeJSON(node)
 }
 
 func BindJsonRemove(args ...value.Value) (value.Value, error) {

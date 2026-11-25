@@ -28,3 +28,13 @@ such file preserves attribution to its source in the frontmatter
 (source_url field) and in its References section, as required by
 Apache License 2.0 section 4.
 ================================================================================
+Guava's fingerprint2011 and ZetaSketch's HyperLogLog++ tables
+(internal/functions/hll/)
+--------------------------------------------------------------------------------
+Origin: https://github.com/google/guava, https://github.com/google/zetasketch
+License: Apache License 2.0
+
+fingerprint2011.go is a port of Guava's Fingerprint2011 and bias_data.go
+holds the bias tables of ZetaSketch. Both files keep their copyright and
+license notices.
+================================================================================

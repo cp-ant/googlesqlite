@@ -84,13 +84,13 @@ func TestHllInit_ProducesSketch(t *testing.T) {
 		t.Errorf("EXTRACT cardinality = %d; expected >= 1", n)
 	}
 
-	// EXTRACT(NULL) -> NULL.
+	// EXTRACT(NULL) -> 0.
 	got, err = BindHllCountExtract(nil)
 	if err != nil {
 		t.Fatalf("EXTRACT NULL: %v", err)
 	}
-	if got != nil {
-		t.Errorf("EXTRACT(NULL) = %v; want nil", got)
+	if got != value.IntValue(0) {
+		t.Errorf("EXTRACT(NULL) = %v; want 0", got)
 	}
 }
 

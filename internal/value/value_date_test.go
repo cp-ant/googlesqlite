@@ -159,27 +159,4 @@ func TestDateValue(t *testing.T) {
 		}
 	})
 
-	t.Run("AddDateWithInterval", func(t *testing.T) {
-		cases := []struct {
-			interval string
-			want     string
-		}{
-			{"WEEK", "2020-01-08"},
-			{"MONTH", "2020-02-01"},
-			{"YEAR", "2021-01-01"},
-			{"DAY", "2020-01-02"}, // default branch
-		}
-		for _, c := range cases {
-			t.Run(c.interval, func(t *testing.T) {
-				got, err := base.AddDateWithInterval(1, c.interval)
-				if err != nil {
-					t.Fatal(err)
-				}
-				out, _ := got.(value.DateValue).ToString()
-				if out != c.want {
-					t.Fatalf("AddDateWithInterval(%s): got %s, want %s", c.interval, out, c.want)
-				}
-			})
-		}
-	})
 }

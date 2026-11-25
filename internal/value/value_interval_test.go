@@ -7,7 +7,7 @@ import (
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
-// TestIntervalValue covers IntervalValue's all-unsupported arithmetic,
+// TestIntervalValue covers IntervalValue's arithmetic,
 // the conversion stubs that return errors, and ToString / ToJSON
 // formatting including the negative-month sign-fixup branch.
 func TestIntervalValue(t *testing.T) {
@@ -15,12 +15,23 @@ func TestIntervalValue(t *testing.T) {
 
 	iv := &value.IntervalValue{IntervalValue: &intervalvalue.IntervalValue{Months: 2, Days: 3}}
 
-	t.Run("arithmetic and comparison unsupported", func(t *testing.T) {
-		if _, err := iv.Add(iv); err == nil {
-			t.Fatal("Add")
+	t.Run("arithmetic", func(t *testing.T) {
+		sum, err := iv.Add(&value.IntervalValue{IntervalValue: &intervalvalue.IntervalValue{Months: 11, Hours: 5}})
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, err := iv.Sub(iv); err == nil {
-			t.Fatal("Sub")
+		if s, _ := sum.ToString(); s != "1-1 3 5:0:0" {
+			t.Fatalf("Add: %s", s)
+		}
+		difference, err := iv.Sub(iv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, _ := difference.ToString(); s != "0-0 0 0:0:0" {
+			t.Fatalf("Sub: %s", s)
+		}
+		if _, err := iv.Add(value.IntValue(1)); err == nil {
+			t.Fatal("Add of an integer")
 		}
 		if _, err := iv.Mul(iv); err == nil {
 			t.Fatal("Mul")
@@ -28,20 +39,28 @@ func TestIntervalValue(t *testing.T) {
 		if _, err := iv.Div(iv); err == nil {
 			t.Fatal("Div")
 		}
-		if _, err := iv.EQ(iv); err == nil {
-			t.Fatal("EQ")
+	})
+
+	t.Run("comparison takes 30 days for a month and 24 hours for a day", func(t *testing.T) {
+		month := &value.IntervalValue{IntervalValue: &intervalvalue.IntervalValue{Months: 1}}
+		hours := &value.IntervalValue{IntervalValue: &intervalvalue.IntervalValue{Hours: 30 * 24}}
+		if equal, err := month.EQ(hours); err != nil || !equal {
+			t.Fatalf("EQ: %v, %v", equal, err)
 		}
-		if _, err := iv.GT(iv); err == nil {
-			t.Fatal("GT")
+		if greater, err := iv.GT(month); err != nil || !greater {
+			t.Fatalf("GT: %v, %v", greater, err)
 		}
-		if _, err := iv.GTE(iv); err == nil {
-			t.Fatal("GTE")
+		if greater, err := month.GTE(hours); err != nil || !greater {
+			t.Fatalf("GTE: %v, %v", greater, err)
 		}
-		if _, err := iv.LT(iv); err == nil {
-			t.Fatal("LT")
+		if less, err := iv.LT(month); err != nil || less {
+			t.Fatalf("LT: %v, %v", less, err)
 		}
-		if _, err := iv.LTE(iv); err == nil {
-			t.Fatal("LTE")
+		if less, err := month.LTE(iv); err != nil || !less {
+			t.Fatalf("LTE: %v, %v", less, err)
+		}
+		if _, err := iv.LT(value.IntValue(1)); err == nil {
+			t.Fatal("LT of an integer")
 		}
 	})
 

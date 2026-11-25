@@ -2,7 +2,7 @@ package string
 
 import (
 	"fmt"
-	"regexp"
+	"unicode/utf8"
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
@@ -15,72 +15,31 @@ func REGEXP_INSTR(sourceValue, exprValue value.Value, position, occurrence, occu
 	if occurrence <= 0 {
 		return nil, fmt.Errorf("REGEXP_INSTR: unexpected occurrence number. occurrence must be positive number")
 	}
-	posInt, err := helper.SafeInt(position)
-	if err != nil {
-		return nil, err
+	if occurrencePos != 0 && occurrencePos != 1 {
+		return nil, fmt.Errorf("REGEXP_INSTR: unexpected occurrence position. it must be 0 or 1")
 	}
-	pos := posInt - 1
 	occ, err := helper.SafeInt(occurrence)
 	if err != nil {
 		return nil, err
 	}
-	occPos, err := helper.SafeInt(occurrencePos)
+	operand, re, err := regexpOperands(sourceValue, exprValue)
 	if err != nil {
 		return nil, err
 	}
-	switch sourceValue.(type) {
-	case value.StringValue:
-		source, err := sourceValue.ToString()
-		if err != nil {
-			return nil, err
-		}
-		expr, err := exprValue.ToString()
-		if err != nil {
-			return nil, err
-		}
-		re, err := regexp.Compile(expr)
-		if err != nil {
-			return nil, err
-		}
-		if pos >= len([]rune(source)) {
-			return value.IntValue(0), nil
-		}
-		matches := re.FindAllStringSubmatchIndex(source[pos:], occ)
-		if len(matches) < occ {
-			return value.IntValue(0), nil
-		}
-		match := matches[occ-1]
-		if len(match) <= occPos {
-			return value.IntValue(0), nil
-		}
-		return value.IntValue(pos + match[occPos] + 1), nil
-	case value.BytesValue:
-		source, err := sourceValue.ToBytes()
-		if err != nil {
-			return nil, err
-		}
-		expr, err := exprValue.ToBytes()
-		if err != nil {
-			return nil, err
-		}
-		re, err := regexp.Compile(string(expr))
-		if err != nil {
-			return nil, err
-		}
-		if pos >= len(source) {
-			return value.IntValue(0), nil
-		}
-		matches := re.FindAllSubmatchIndex(source[pos:], occ)
-		if len(matches) < occ {
-			return value.IntValue(0), nil
-		}
-		match := matches[occ-1]
-		if len(match) <= occPos {
-			return value.IntValue(0), nil
-		}
-		return value.IntValue(pos + match[occPos] + 1), nil
+	text, ok := operand.from(position)
+	if !ok || re.String() == "" {
+		return value.IntValue(0), nil
 	}
-	return nil, fmt.Errorf("REGEXP_INSTR: source value must be STRING or BYTES")
+	matches := re.FindAllStringSubmatchIndex(text, occ)
+	if len(matches) < occ {
+		return value.IntValue(0), nil
+	}
+	match := matches[occ-1]
+	start := match[len(match)-2+int(occurrencePos)]
+	if start < 0 {
+		return value.IntValue(0), nil
+	}
+	return value.IntValue(position + int64(utf8.RuneCountInString(text[:start]))), nil
 }
 
 var BindRegexpInstr = helper.ScalarN(func(args ...value.Value) (value.Value, error) {

@@ -67,7 +67,7 @@ func likePatternToRegexp(pattern string) (*regexp.Regexp, error) {
 		i += n
 	}
 	b.WriteString("$")
-	return regexp.Compile(b.String())
+	return compileRegexp(b.String())
 }
 
 // BindLike: per GoogleSQL three-valued logic, LIKE with a NULL operand

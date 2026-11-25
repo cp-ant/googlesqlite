@@ -1,9 +1,7 @@
 package string
 
 import (
-	"bytes"
 	"fmt"
-	"strings"
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
@@ -16,13 +14,13 @@ func UPPER(v value.Value) (value.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		return value.StringValue(strings.ToUpper(s)), nil
+		return value.StringValue(toUpper(s)), nil
 	case value.BytesValue:
 		b, err := v.ToBytes()
 		if err != nil {
 			return nil, err
 		}
-		return value.BytesValue(bytes.ToUpper(b)), nil
+		return value.BytesValue(toUpperBytes(b)), nil
 	}
 	return nil, fmt.Errorf("UPPER: value type is must be STRING or BYTES type")
 }

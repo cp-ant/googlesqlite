@@ -1,14 +1,24 @@
 package bit
 
-import "github.com/goccy/googlesqlite/internal/value"
+import (
+	"fmt"
+
+	"github.com/goccy/googlesqlite/internal/value"
+)
 
 // BIT_LEFT_SHIFT shifts a left by b bits.
 func BIT_LEFT_SHIFT(a, b value.Value) (value.Value, error) {
-	va, err := a.ToInt64()
+	vb, err := b.ToInt64()
 	if err != nil {
 		return nil, err
 	}
-	vb, err := b.ToInt64()
+	if vb < 0 {
+		return nil, fmt.Errorf("bitwise shift by a negative number of bits: %d", vb)
+	}
+	if x, ok := a.(value.BytesValue); ok {
+		return shiftBytes(x, true, vb), nil
+	}
+	va, err := a.ToInt64()
 	if err != nil {
 		return nil, err
 	}

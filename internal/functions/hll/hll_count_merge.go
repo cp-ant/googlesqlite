@@ -1,32 +1,33 @@
 package hll
 
 import (
-	"github.com/DataDog/go-hll"
-
-	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
-type HLL_COUNT_MERGE struct {
-	hll *hll.Hll
+// merger joins serialized sketches.
+type merger struct {
+	sketch *Sketch
 }
 
-func (f *HLL_COUNT_MERGE) Step(sketch []byte, opt *helper.Option) error {
-	h, err := hll.FromBytes(sketch)
+func (m *merger) Step(sketch []byte) error {
+	s, err := ParseSketch(sketch)
 	if err != nil {
 		return err
 	}
-	if f.hll == nil {
-		f.hll = &h
-	} else {
-		f.hll.Union(h)
+	if m.sketch == nil {
+		m.sketch = s
+		return nil
 	}
-	return nil
+	return m.sketch.Merge(s)
+}
+
+type HLL_COUNT_MERGE struct {
+	merger
 }
 
 func (f *HLL_COUNT_MERGE) Done() (value.Value, error) {
-	if f.hll == nil {
+	if f.sketch == nil {
 		return value.IntValue(0), nil
 	}
-	return value.IntValue(f.hll.Cardinality()), nil
+	return value.IntValue(f.sketch.Estimate()), nil
 }

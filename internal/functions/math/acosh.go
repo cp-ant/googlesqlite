@@ -7,9 +7,5 @@ import (
 )
 
 func ACOSH(x value.Value) (value.Value, error) {
-	xv, err := x.ToFloat64()
-	if err != nil {
-		return nil, err
-	}
-	return value.FloatValue(math.Acosh(xv)), nil
+	return floatFunction("ACOSH", x, math.Acosh)
 }

@@ -1,6 +1,8 @@
 package json
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 
 	"github.com/goccy/googlesqlite/internal/value"
@@ -12,9 +14,16 @@ func TO_JSON_STRING(v value.Value, prettyPrint bool) (value.Value, error) {
 		// literal rather than SQL NULL.
 		return value.StringValue("null"), nil
 	}
-	s, err := v.ToJSON()
+	s, err := value.JSONText(v, value.JSONEncoding{})
 	if err != nil {
 		return nil, err
+	}
+	if prettyPrint {
+		var buf bytes.Buffer
+		if err := json.Indent(&buf, []byte(s), "", "  "); err != nil {
+			return nil, err
+		}
+		s = buf.String()
 	}
 	return value.StringValue(s), nil
 }

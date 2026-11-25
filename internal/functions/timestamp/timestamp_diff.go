@@ -10,26 +10,17 @@ import (
 )
 
 func TIMESTAMP_DIFF(a, b time.Time, part string) (value.Value, error) {
-	diff := a.Sub(b)
-	switch part {
-	case "MICROSECOND":
-		return value.IntValue(diff / time.Microsecond), nil
-	case "MILLISECOND":
-		return value.IntValue(diff / time.Millisecond), nil
-	case "SECOND":
-		return value.IntValue(diff / time.Second), nil
-	case "MINUTE":
-		return value.IntValue(diff / time.Minute), nil
-	case "HOUR":
-		return value.IntValue(diff / time.Hour), nil
-	default:
-		dateDiff, err := date.DATE_DIFF(a, b, part)
-		if err != nil {
-			return nil, fmt.Errorf("TIMESTAMP_DIFF: %w", err)
-		}
-
-		return dateDiff, nil
+	if unit, ok := helper.TimeUnits[part]; ok {
+		return value.IntValue(helper.WholeUnitsBetween(a, b, unit)), nil
 	}
+	if part == "DAY" {
+		return value.IntValue(helper.WholeUnitsBetween(a, b, 24*helper.TimeUnits["HOUR"])), nil
+	}
+	dateDiff, err := date.DATE_DIFF(a, b, part)
+	if err != nil {
+		return nil, fmt.Errorf("TIMESTAMP_DIFF: %w", err)
+	}
+	return dateDiff, nil
 }
 
 var BindTimestampDiff = helper.Scalar3(func(a, b, c value.Value) (value.Value, error) {

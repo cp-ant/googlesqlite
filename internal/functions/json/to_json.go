@@ -8,7 +8,7 @@ import (
 )
 
 func TO_JSON(v value.Value, stringifyWideNumbers bool) (value.Value, error) {
-	s, err := v.ToJSON()
+	s, err := value.JSONText(v, value.JSONEncoding{Canonical: true, StringifyWideNumbers: stringifyWideNumbers})
 	if err != nil {
 		return nil, err
 	}

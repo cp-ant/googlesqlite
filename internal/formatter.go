@@ -159,6 +159,21 @@ func isBoolExpr(expr interface {
 	return err == nil && k == googlesql.TypeKindTypeBool
 }
 
+// hasCanonicalEncoding reports whether two values of the expression's type are
+// equal exactly when SQLite stores them alike. SQLite's own = then compares
+// them, and unlike a function it can look the rows of a join up in an index.
+func hasCanonicalEncoding(expr googlesql.ResolvedExprNode) bool {
+	t, _ := expr.Type()
+	if t == nil {
+		return false
+	}
+	switch m1(t.Kind()) {
+	case googlesql.TypeKindTypeInt64, googlesql.TypeKindTypeString, googlesql.TypeKindTypeDate:
+		return true
+	}
+	return false
+}
+
 func typedBoolSQL(arg string) string {
 	return fmt.Sprintf(
 		"CASE (%s) WHEN 0 THEN %q WHEN 1 THEN %q END",
@@ -408,6 +423,10 @@ func (n *FunctionCallNode) FormatSQL(ctx context.Context) (string, error) {
 			args[1],
 			args[2],
 		), nil
+	case "googlesqlite_equal":
+		if argList := m1(n.node.ArgumentList()); hasCanonicalEncoding(argList[0]) && hasCanonicalEncoding(argList[1]) {
+			return fmt.Sprintf("((%s) = (%s))", args[0], args[1]), nil
+		}
 	case "googlesqlite_case_no_value":
 		return n.formatCaseNoValue(ctx, args)
 	case "googlesqlite_case_with_value":
@@ -426,6 +445,8 @@ func (n *FunctionCallNode) FormatSQL(ctx context.Context) (string, error) {
 			return splitCall(funcName, args[:1], args[1:], "googlesqlite_or"), nil
 		case "googlesqlite_make_array", "googlesqlite_safe_make_array":
 			return splitCall(funcName, nil, args, "googlesqlite_array_concat"), nil
+		case "googlesqlite_json_object", "googlesqlite_safe_json_object":
+			return splitCall(funcName, nil, args, "googlesqlite_json_merge_objects"), nil
 		}
 	}
 	return fmt.Sprintf(
@@ -910,6 +931,19 @@ func (n *AnalyticFunctionCallNode) argumentIsNativeNumber() bool {
 	return false
 }
 
+func (n *AnalyticFunctionCallNode) argumentIsNumeric() bool {
+	args := m1(n.node.ResolvedFunctionCallBase.ArgumentList())
+	if len(args) == 0 {
+		return false
+	}
+	t, err := args[0].Type()
+	if err != nil || t == nil {
+		return false
+	}
+	kind := m1(t.Kind())
+	return kind == googlesql.TypeKindTypeNumeric || kind == googlesql.TypeKindTypeBignumeric
+}
+
 func nativeWindowFuncForName(name string) string {
 	if v, ok := nativeWindowFuncMap[name]; ok {
 		return v
@@ -950,6 +984,9 @@ func (n *AnalyticFunctionCallNode) FormatSQL(ctx context.Context) (string, error
 	}
 	if (rawName == "min" || rawName == "max") && !n.argumentIsNativeNumber() {
 		return n.formatNative(ctx, "googlesqlite_window_"+rawName+"_ordered", orderColumns, false)
+	}
+	if (rawName == "sum" || rawName == "avg") && n.argumentIsNumeric() && !n.requiresPredecessorEmulation() {
+		return n.formatNative(ctx, "googlesqlite_window_"+rawName+"_numeric", orderColumns, false)
 	}
 	if native := nativeWindowFuncForName(rawName); native != "" && !n.requiresPredecessorEmulation() {
 		return n.formatNative(ctx, native, orderColumns, false)
@@ -1277,6 +1314,9 @@ func (n *MakeStructNode) FormatSQL(ctx context.Context) (string, error) {
 			field = typedBoolSQL(field)
 		}
 		args = append(args, field)
+	}
+	if len(args) > maxFunctionArgs {
+		return splitCall("googlesqlite_make_struct", nil, args, "googlesqlite_concat_structs"), nil
 	}
 	return fmt.Sprintf("googlesqlite_make_struct(%s)", strings.Join(args, ",")), nil
 }
@@ -1719,6 +1759,36 @@ func (n *TableScanNode) FormatSQL(ctx context.Context) (string, error) {
 	return fmt.Sprintf("(SELECT %s FROM `%s`)", strings.Join(columns, ","), tableName), nil
 }
 
+// formatConjunction formats a join condition with SQLite's own AND, so that
+// SQLite sees each of its parts and can look the equalities up in an index.
+func formatConjunction(ctx context.Context, expr googlesql.ResolvedExprNode) (string, error) {
+	if call, ok := expr.(*googlesql.ResolvedFunctionCall); ok && isAndCall(call) {
+		var parts []string
+		for _, arg := range m1(call.ArgumentList()) {
+			part, err := formatConjunction(ctx, arg)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, part)
+		}
+		return strings.Join(parts, " AND "), nil
+	}
+	part, err := newNode(expr).FormatSQL(ctx)
+	if err != nil {
+		return "", err
+	}
+	return "(" + part + ")", nil
+}
+
+func isAndCall(call *googlesql.ResolvedFunctionCall) bool {
+	fn, _ := call.Function()
+	if fn == nil {
+		return false
+	}
+	name, _ := fn.Name()
+	return name == "$and"
+}
+
 func (n *JoinScanNode) FormatSQL(ctx context.Context) (string, error) {
 	if n.node == nil {
 		return "", nil
@@ -1740,13 +1810,29 @@ func (n *JoinScanNode) FormatSQL(ctx context.Context) (string, error) {
 	if m1(n.node.JoinExpr()) == nil {
 		return fmt.Sprintf("%s CROSS JOIN %s", left, right), nil
 	}
-	joinExpr, err := newNode(m1(n.node.JoinExpr())).FormatSQL(ctx)
+	joinExpr, err := formatConjunction(ctx, m1(n.node.JoinExpr()))
 	if err != nil {
 		return "", err
 	}
+	referenced := referencedColumnIDs(m1(n.node.JoinExpr()))
+	onLeft := readsColumnOf(m1(n.node.LeftScan()), referenced)
+	onRight := readsColumnOf(m1(n.node.RightScan()), referenced)
+	if onLeft && onRight && computesAny(m1(n.node.LeftScan()), referenced) {
+		left = evaluatedOnce(left)
+	}
+	if onLeft && onRight && computesAny(m1(n.node.RightScan()), referenced) {
+		right = evaluatedOnce(right)
+	}
 	switch m1(n.node.JoinType()) {
 	case googlesql.ResolvedJoinScanEnums_JoinTypeInner:
-		return fmt.Sprintf("%s JOIN %s ON %s", left, right, joinExpr), nil
+		if onRight && !onLeft {
+			// The condition may be a check that the right side carries, which
+			// must run even if the left side has no row.
+			return fmt.Sprintf("%s CROSS JOIN (SELECT * FROM %s) ON %s", right, left, joinExpr), nil
+		}
+		// CROSS keeps SQLite from swapping the two sides, and with them the
+		// order of the rows.
+		return fmt.Sprintf("%s CROSS JOIN %s ON %s", left, right, joinExpr), nil
 	case googlesql.ResolvedJoinScanEnums_JoinTypeLeft:
 		return fmt.Sprintf("%s LEFT JOIN %s ON %s", left, right, joinExpr), nil
 	case googlesql.ResolvedJoinScanEnums_JoinTypeRight:
@@ -1755,6 +1841,64 @@ func (n *JoinScanNode) FormatSQL(ctx context.Context) (string, error) {
 		return fmt.Sprintf("%s FULL OUTER JOIN %s ON %s", left, right, joinExpr), nil
 	}
 	return "", fmt.Errorf("unexpected join type %d", m1(n.node.JoinType()))
+}
+
+// evaluatedOnce keeps SQLite from substituting the expressions of a join's
+// input for the columns that the join condition reads. It would then evaluate
+// them for every pair of rows, and could not index them.
+func evaluatedOnce(input string) string {
+	return fmt.Sprintf("(SELECT * FROM %s LIMIT -1)", input)
+}
+
+func readsColumnOf(scan googlesql.ResolvedScanNode, columns map[int32]struct{}) bool {
+	withColumns, ok := scan.(interface {
+		ColumnList() ([]*googlesql.ResolvedColumn, error)
+	})
+	if !ok {
+		return false
+	}
+	for _, column := range m1(withColumns.ColumnList()) {
+		if _, exists := columns[m1(column.ColumnId())]; exists {
+			return true
+		}
+	}
+	return false
+}
+
+// computesAny reports whether the scan projects an expression as one of the
+// columns.
+func computesAny(scan googlesql.ResolvedScanNode, columns map[int32]struct{}) bool {
+	switch scan := scan.(type) {
+	case *googlesql.ResolvedFilterScan:
+		return computesAny(m1(scan.InputScan()), columns)
+	case *googlesql.ResolvedProjectScan:
+		for _, column := range m1(scan.ExprList()) {
+			if _, exists := columns[m1(m1(column.Column()).ColumnId())]; !exists {
+				continue
+			}
+			switch m1(column.Expr()).(type) {
+			case *googlesql.ResolvedColumnRef, *googlesql.ResolvedLiteral:
+			default:
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func referencedColumnIDs(expr googlesql.ResolvedNode) map[int32]struct{} {
+	ids := map[int32]struct{}{}
+	var walk func(node googlesql.ResolvedNode)
+	walk = func(node googlesql.ResolvedNode) {
+		if ref, ok := node.(*googlesql.ResolvedColumnRef); ok {
+			ids[m1(m1(ref.Column()).ColumnId())] = struct{}{}
+		}
+		for _, child := range m1(node.GetChildNodes()) {
+			walk(child)
+		}
+	}
+	walk(expr)
+	return ids
 }
 
 func (n *ArrayScanNode) FormatSQL(ctx context.Context) (string, error) {
@@ -1838,6 +1982,12 @@ func (n *FilterScanNode) FormatSQL(ctx context.Context) (string, error) {
 	filter, err := newNode(m1(n.node.FilterExpr())).FormatSQL(ctx)
 	if err != nil {
 		return "", err
+	}
+	// A filter on the result of an aggregate or window function needs that
+	// result as a column: SQLite rejects either function in a WHERE clause.
+	switch m1(n.node.InputScan()).(type) {
+	case *googlesql.ResolvedAggregateScan, *googlesql.ResolvedAnalyticScan:
+		return fmt.Sprintf("( %s ) WHERE %s", input, filter), nil
 	}
 	currentQuery := removeExpressions.ReplaceAllString(input, "")
 

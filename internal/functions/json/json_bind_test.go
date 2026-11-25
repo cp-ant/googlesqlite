@@ -730,18 +730,28 @@ func TestBindJsonStripNulls(t *testing.T) {
 		t.Fatalf("got %q", s)
 	}
 
-	// Top-level null -> SQL NULL.
-	v, err := BindJsonStripNulls(value.StringValue("null"))
-	if err != nil || v != nil {
-		t.Fatal("expected null")
+	// Top-level null -> JSON null.
+	got, err = BindJsonStripNulls(value.StringValue("null"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mustString(t, got) != "null" {
+		t.Fatalf("got %q", mustString(t, got))
 	}
 
-	// Array preserved with nulls.
+	// Nulls leave arrays unless include_arrays is FALSE.
 	got, err = BindJsonStripNulls(value.StringValue(`[1, null]`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(mustString(t, got), "null") {
+	if mustString(t, got) != "[1]" {
+		t.Fatalf("got %q", mustString(t, got))
+	}
+	got, err = BindJsonStripNulls(value.StringValue(`[1, null]`), value.BoolValue(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mustString(t, got) != "[1,null]" {
 		t.Fatalf("got %q", mustString(t, got))
 	}
 
@@ -1190,8 +1200,8 @@ func TestBindLaxScalars(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mustFloat64(t, got) != 0 {
-		t.Fatalf("got %f", mustFloat64(t, got))
+	if got != nil {
+		t.Fatalf("got %v, want NULL", got)
 	}
 
 	// LAX_BOOL.
@@ -1343,21 +1353,21 @@ func TestBindLaxScientificNumeric(t *testing.T) {
 		}
 	}
 
-	// LaxBool on a numeric string falls through the strconv branch.
+	// LaxBool reads no numeric string.
 	got, err := BindLaxBool(value.JsonValue(`"1"`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !mustBool(t, got) {
-		t.Fatal("expected true")
+	if got != nil {
+		t.Fatal("expected null")
 	}
 
 	got, err = BindLaxBool(value.JsonValue(`"0"`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mustBool(t, got) {
-		t.Fatal("expected false")
+	if got != nil {
+		t.Fatal("expected null")
 	}
 
 	got, err = BindLaxBool(value.JsonValue(`"true"`))
@@ -1755,15 +1765,15 @@ func TestBindJsonSetArrayPaths(t *testing.T) {
 		t.Fatal("expected output")
 	}
 
-	// Out-of-range index leaves array unchanged.
+	// An index past the end pads the array with nulls.
 	got, err = BindJsonSet(value.StringValue(`[1,2]`),
-		value.StringValue("$[99]"), value.IntValue(0),
+		value.StringValue("$[3]"), value.IntValue(0),
 		value.BoolValue(true),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mustString(t, got) != "[1,2]" {
+	if mustString(t, got) != "[1,2,null,0]" {
 		t.Fatalf("got %q", mustString(t, got))
 	}
 

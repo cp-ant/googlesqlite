@@ -1,9 +1,12 @@
 package json
 
 import (
+	"encoding/json"
+	"fmt"
+	"math"
 	"strconv"
+	"strings"
 
-	"github.com/goccy/go-json"
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
@@ -31,74 +34,78 @@ func jsonScalarFromValue(v value.Value) (any, bool) {
 	if body == "null" || body == "" {
 		return nil, false
 	}
-	var raw any
-	if err := json.Unmarshal([]byte(body), &raw); err != nil {
+	raw, err := decodeJSON(body)
+	if err != nil {
 		return nil, false
 	}
 	return raw, raw != nil
 }
 
+// roundToInt64 rounds half away from zero, as a cast to INT64 does.
+func roundToInt64(f float64) (value.Value, bool) {
+	f = math.Round(f)
+	if !(f >= -(1<<63) && f < 1<<63) {
+		return nil, false
+	}
+	return value.IntValue(int64(f)), true
+}
+
 func laxInt64(raw any) (value.Value, bool) {
+	text := ""
 	switch v := raw.(type) {
 	case bool:
 		if v {
 			return value.IntValue(1), true
 		}
 		return value.IntValue(0), true
-	case float64:
-		return value.IntValue(int64(v)), true
 	case json.Number:
-		if i, err := v.Int64(); err == nil {
-			return value.IntValue(i), true
-		}
-		if f, err := v.Float64(); err == nil {
-			return value.IntValue(int64(f)), true
-		}
+		text = string(v)
 	case string:
-		if i, err := strconv.ParseInt(v, 10, 64); err == nil {
-			return value.IntValue(i), true
-		}
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
-			return value.IntValue(int64(f)), true
-		}
+		text = v
+	default:
+		return nil, false
 	}
-	return nil, false
+	if i, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return value.IntValue(i), true
+	}
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return nil, false
+	}
+	return roundToInt64(f)
 }
 
 func laxFloat64(raw any) (value.Value, bool) {
+	text := ""
 	switch v := raw.(type) {
-	case bool:
-		if v {
-			return value.FloatValue(1), true
-		}
-		return value.FloatValue(0), true
-	case float64:
-		return value.FloatValue(v), true
 	case json.Number:
-		if f, err := v.Float64(); err == nil {
-			return value.FloatValue(f), true
-		}
+		text = string(v)
 	case string:
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
-			return value.FloatValue(f), true
-		}
+		text = v
+	default:
+		return nil, false
 	}
-	return nil, false
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return nil, false
+	}
+	return value.FloatValue(f), true
 }
 
 func laxBool(raw any) (value.Value, bool) {
 	switch v := raw.(type) {
 	case bool:
 		return value.BoolValue(v), true
-	case float64:
-		return value.BoolValue(v != 0), true
 	case json.Number:
-		if i, err := v.Int64(); err == nil {
-			return value.BoolValue(i != 0), true
+		if f, err := v.Float64(); err == nil {
+			return value.BoolValue(f != 0), true
 		}
 	case string:
-		if b, err := strconv.ParseBool(v); err == nil {
-			return value.BoolValue(b), true
+		switch strings.ToLower(v) {
+		case "true":
+			return value.BoolValue(true), true
+		case "false":
+			return value.BoolValue(false), true
 		}
 	}
 	return nil, false
@@ -109,17 +116,53 @@ func laxString(raw any) (value.Value, bool) {
 	case string:
 		return value.StringValue(v), true
 	case bool:
-		if v {
-			return value.StringValue("true"), true
-		}
-		return value.StringValue("false"), true
-	case float64:
-		return value.StringValue(strconv.FormatFloat(v, 'g', -1, 64)), true
+		return value.StringValue(strconv.FormatBool(v)), true
 	case json.Number:
-		return value.StringValue(string(v)), true
+		if _, err := strconv.ParseInt(string(v), 10, 64); err == nil {
+			return value.StringValue(string(v)), true
+		}
+		f, err := v.Float64()
+		if err != nil {
+			return nil, false
+		}
+		s, err := value.FloatValue(f).ToString()
+		return value.StringValue(s), err == nil
 	}
 	return nil, false
 }
+
+// BindInt64 and BindBool read a JSON value of the matching type and pass other
+// values through.
+var BindInt64 = helper.Scalar1(func(v value.Value) (value.Value, error) {
+	if _, ok := v.(value.JsonValue); !ok {
+		return v, nil
+	}
+	raw, _ := jsonScalarFromValue(v)
+	number, ok := raw.(json.Number)
+	if !ok {
+		return nil, fmt.Errorf("the provided JSON input is not an integer")
+	}
+	if i, err := strconv.ParseInt(string(number), 10, 64); err == nil {
+		return value.IntValue(i), nil
+	}
+	f, err := number.Float64()
+	if err != nil || f != math.Trunc(f) || !(f >= -(1<<63) && f < 1<<63) {
+		return nil, fmt.Errorf("the provided JSON number: %s cannot be converted to an int64", number)
+	}
+	return value.IntValue(int64(f)), nil
+})
+
+var BindBool = helper.Scalar1(func(v value.Value) (value.Value, error) {
+	if _, ok := v.(value.JsonValue); !ok {
+		return v, nil
+	}
+	raw, _ := jsonScalarFromValue(v)
+	b, ok := raw.(bool)
+	if !ok {
+		return nil, fmt.Errorf("the provided JSON input is not a boolean")
+	}
+	return value.BoolValue(b), nil
+})
 
 func bindLax(args []value.Value, conv func(any) (value.Value, bool)) (value.Value, error) {
 	if helper.ExistsNull(args) {

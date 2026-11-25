@@ -2,604 +2,449 @@ package string
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
-	"slices"
+	"math"
+	"math/big"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/goccy/go-json"
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
-type FormatInfo struct {
-	validate func(value.Value) error
-	parse    func(*FormatParam, []value.Value) ([]rune, error)
+// formatSpec is one format specifier: %[flags][width][.precision]verb.
+type formatSpec struct {
+	minus, plus, space, sharp, zero, quote bool
+
+	width        int
+	precision    int // -1 when the specifier gives none
+	widthArg     bool
+	precisionArg bool
+	verb         byte
 }
 
-var formatSpecifierTable = map[rune]*FormatInfo{
-	'd': {
-		validate: validateDecimalInteger,
-		parse:    parseInteger,
-	},
-	'i': {
-		validate: validateDecimalInteger,
-		parse:    parseInteger,
-	},
-	'o': {
-		validate: validateOctal,
-		parse:    parseInteger,
-	},
-	'x': {
-		validate: validateHexInteger,
-		parse:    parseInteger,
-	},
-	'X': {
-		validate: validateHexInteger,
-		parse:    parseInteger,
-	},
-	'f': {
-		validate: validateDecimalNotation,
-		parse:    parseFloat,
-	},
-	'F': {
-		validate: validateDecimalNotation,
-		parse:    parseFloat,
-	},
-	'e': {
-		validate: validateScientificNotation,
-		parse:    parseFloat,
-	},
-	'E': {
-		validate: validateScientificNotation,
-		parse:    parseFloat,
-	},
-	'g': {
-		validate: validateDecimalOrScientificNotation,
-		parse:    parseFloat,
-	},
-	'G': {
-		validate: validateDecimalOrScientificNotation,
-		parse:    parseFloat,
-	},
-	'p': {
-		validate: validateOneLineJSON,
-		parse:    parseOneLineJSON,
-	},
-	'P': {
-		validate: validateMultiLineJSON,
-		parse:    parseMultiLineJSON,
-	},
-	's': {
-		validate: validateString,
-		parse:    parseString,
-	},
-	't': {
-		validate: validatePrintableString,
-		parse:    parsePrintableString,
-	},
-	'T': {
-		validate: validatePrintableString,
-		parse:    parsePrintableString,
-	},
-	'%': {
-		validate: validatePercent,
-		parse:    parsePercent,
-	},
-}
-
-func validateDecimalInteger(arg value.Value) error {
-	if _, ok := arg.(value.IntValue); !ok {
-		return fmt.Errorf("decimal integer format (%%d or %%i) required int64 type")
-	}
-	return nil
-}
-
-func validateOctal(arg value.Value) error {
-	if _, ok := arg.(value.IntValue); !ok {
-		return fmt.Errorf("octal format (%%o) required int64 type")
-	}
-	i64, _ := arg.ToInt64()
-	if i64 < 0 {
-		return fmt.Errorf("octal format (%%o) required positive value")
-	}
-	return nil
-}
-
-func validateHexInteger(arg value.Value) error {
-	if _, ok := arg.(value.IntValue); !ok {
-		return fmt.Errorf("hexadecimal integer format (%%x or %%X) required int64 type")
-	}
-	i64, _ := arg.ToInt64()
-	if i64 < 0 {
-		return fmt.Errorf("hexadecimal integer format (%%x or %%X) required positive value")
-	}
-	return nil
-}
-
-func validateDecimalNotation(arg value.Value) error {
-	switch arg.(type) {
-	case *value.NumericValue, value.FloatValue:
-		return nil
-	}
-	return fmt.Errorf("decimal notation format (%%f or %%F) required float64 or numeric or bignumeric type")
-}
-
-func validateScientificNotation(arg value.Value) error {
-	switch arg.(type) {
-	case *value.NumericValue, value.FloatValue:
-		return nil
-	}
-	return fmt.Errorf("scientific notation format (%%e or %%E) required float64 or numeric or bignumeric type")
-}
-
-func validateDecimalOrScientificNotation(arg value.Value) error {
-	switch arg.(type) {
-	case *value.NumericValue, value.FloatValue:
-		return nil
-	}
-	return fmt.Errorf("decimal or scientific notation format (%%g or %%G) required float64 or numeric or bignumeric type")
-}
-
-func validateOneLineJSON(arg value.Value) error {
-	if _, ok := arg.(value.JsonValue); !ok {
-		return fmt.Errorf("one-line printable string format (%%p) required json type")
-	}
-	return nil
-}
-
-func validateMultiLineJSON(arg value.Value) error {
-	if _, ok := arg.(value.JsonValue); !ok {
-		return fmt.Errorf("multi-line printable string format (%%P) required json type")
-	}
-	return nil
-}
-
-func validateString(arg value.Value) error {
-	if _, ok := arg.(value.StringValue); !ok {
-		return fmt.Errorf("string of characters format (%%s) required string type")
-	}
-	return nil
-}
-
-func validatePrintableString(arg value.Value) error {
-	if _, err := arg.ToString(); err != nil {
-		return fmt.Errorf("printable string format (%%t): %w", err)
-	}
-	return nil
-}
-
-func validatePercent(arg value.Value) error {
-	return nil
-}
-
-func parseInteger(param *FormatParam, args []value.Value) ([]rune, error) {
-	format := "%"
-	if param.flag == FormatFlagZero {
-		format += "0"
-	}
-	width, args, err := param.width.format(args)
-	if err != nil {
-		return nil, err
-	}
-	if width > 0 {
-		format += fmt.Sprint(width)
-	}
-	v, err := args[0].ToInt64()
-	if err != nil {
-		return nil, err
-	}
-	switch param.flag {
-	case FormatFlagPlus:
-		if v > 0 {
-			format = "+" + format
+// parseFormatSpec reads the specifier that follows a % and returns the rest
+// of the format string.
+func parseFormatSpec(s string) (*formatSpec, string, error) {
+	spec := &formatSpec{precision: -1}
+flags:
+	for s != "" {
+		switch s[0] {
+		case '-':
+			spec.minus = true
+		case '+':
+			spec.plus = true
+		case ' ':
+			spec.space = true
+		case '#':
+			spec.sharp = true
+		case '0':
+			spec.zero = true
+		case '\'':
+			spec.quote = true
+		default:
+			break flags
 		}
-	case FormatFlagSpace:
-		format = " " + format
-	case FormatFlagQuote:
-		if param.specifier != 'd' && param.specifier != 'i' {
-			return nil, fmt.Errorf("currently doesn't support ' flag for %c specifier", param.specifier)
-		}
-		text := []rune(fmt.Sprint(v))
-		commaCount := len(text) / 3
-		if len(text)%3 == 0 {
-			commaCount -= 1
-		}
-		numWithComma := make([]rune, len(text)+commaCount)
-		targetIdx := len(text) + commaCount - 1
-		charCount := 0
-		for _, t := range slices.Backward(text) {
-			numWithComma[targetIdx] = t
-			charCount++
-			if charCount%3 == 0 {
-				targetIdx--
-				if targetIdx >= 0 {
-					numWithComma[targetIdx] = ','
-				}
-			}
-			targetIdx--
-		}
-		return numWithComma, nil
-	case FormatFlagMinus:
-		return nil, fmt.Errorf("currently doesn't support - flag for integer value")
-	case FormatFlagSharp:
-		return nil, fmt.Errorf("currently doesn't support # flag for integer value")
+		s = s[1:]
 	}
-	integerFmt := param.specifier
-	if integerFmt == 'i' {
-		integerFmt = 'd'
+	var err error
+	if spec.width, spec.widthArg, s, err = parseFormatNumber(s); err != nil {
+		return nil, "", err
 	}
-	format += string(integerFmt)
-	ret := fmt.Sprintf(format, v)
-	return []rune(ret), nil
-}
-
-func parseFloat(param *FormatParam, args []value.Value) ([]rune, error) {
-	width, args, err := param.width.format(args)
-	if err != nil {
-		return nil, err
-	}
-	precision, args, err := param.precision.format(args)
-	if err != nil {
-		return nil, err
-	}
-	v, err := args[0].ToFloat64()
-	if err != nil {
-		return nil, err
-	}
-	floatFmt := param.specifier
-	if floatFmt == 'F' {
-		floatFmt = 'f'
-	}
-	format := strconv.FormatFloat(v, byte(floatFmt), precision, 64)
-	remain := width - len(format)
-	if remain > 0 {
-		if param.flag == FormatFlagZero {
-			format = strings.Repeat("0", remain) + format
-		} else {
-			format = strings.Repeat(" ", remain) + format
+	if strings.HasPrefix(s, ".") {
+		if spec.precision, spec.precisionArg, s, err = parseFormatNumber(s[1:]); err != nil {
+			return nil, "", err
 		}
 	}
-	switch param.flag {
-	case FormatFlagPlus:
-		if v > 0 {
-			format = "+" + format
-		}
-	case FormatFlagSpace:
-		format = " " + format
-	case FormatFlagMinus:
-		return nil, fmt.Errorf("currently doesn't support - flag for float value")
-	case FormatFlagSharp:
-		return nil, fmt.Errorf("currently doesn't support # flag for float value")
-	case FormatFlagQuote:
-		return nil, fmt.Errorf("currently doesn't support ' flag for float value")
+	if s == "" {
+		return nil, "", fmt.Errorf("invalid format")
 	}
-	return []rune(format), nil
+	spec.verb = s[0]
+	if !strings.ContainsRune("diouxXfFeEgGpPstT%", rune(spec.verb)) {
+		r, _ := utf8.DecodeRuneInString(s)
+		return nil, "", fmt.Errorf("unexpected format type %%%c", r)
+	}
+	return spec, s[1:], nil
 }
 
-func parseOneLineJSON(param *FormatParam, args []value.Value) ([]rune, error) {
-	v, err := args[0].ToString()
-	if err != nil {
-		return nil, err
+// parseFormatNumber reads a width or precision, which is * when an argument
+// gives it.
+func parseFormatNumber(s string) (num int, fromArg bool, rest string, err error) {
+	if strings.HasPrefix(s, "*") {
+		return 0, true, s[1:], nil
 	}
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, []byte(v)); err != nil {
-		return nil, err
+	n := 0
+	for n < len(s) && '0' <= s[n] && s[n] <= '9' {
+		n++
 	}
-	return []rune(buf.String()), nil
-}
-
-func parseMultiLineJSON(param *FormatParam, args []value.Value) ([]rune, error) {
-	v, err := args[0].ToString()
-	if err != nil {
-		return nil, err
+	if n == 0 {
+		return 0, false, s, nil
 	}
-	var buf bytes.Buffer
-	if err := json.Indent(&buf, []byte(v), "", "  "); err != nil {
-		return nil, err
-	}
-	return []rune(buf.String()), nil
-}
-
-func parseString(param *FormatParam, args []value.Value) ([]rune, error) {
-	s, err := args[0].ToString()
-	if err != nil {
-		return nil, err
-	}
-	return []rune(s), nil
-}
-
-func parsePrintableString(param *FormatParam, args []value.Value) ([]rune, error) {
-	return []rune(args[0].Format(param.specifier)), nil
-}
-
-func parsePercent(param *FormatParam, args []value.Value) ([]rune, error) {
-	return []rune{'%'}, nil
-}
-
-type FormatContext struct {
-	src []rune
-	idx int
-}
-
-func (c *FormatContext) current() rune {
-	if len(c.src) > c.idx {
-		return c.src[c.idx]
-	}
-	return rune(0)
-}
-
-//nolint:unparam
-func (c *FormatContext) progress(num int) {
-	c.idx += num
-}
-
-type FormatParam struct {
-	flag      FormatFlag
-	width     *FormatWidth
-	precision *FormatPrecision
-	specifier rune
-}
-
-func (p *FormatParam) requiredArgNum() int {
-	if p.specifier == '%' {
-		return 0
-	}
-	num := 1
-	if p.width != nil && p.width.fromArg {
-		num++
-	}
-	if p.precision != nil && p.precision.fromArg {
-		num++
-	}
-	return num
-}
-
-func (p *FormatParam) validateArgs(info *FormatInfo, args []value.Value) error {
-	if p.specifier == '%' {
-		return nil
-	}
-	if p.width != nil && p.width.fromArg {
-		if _, ok := args[0].(value.IntValue); !ok {
-			return fmt.Errorf("width type required int64 value. but specified %T", args[0])
-		}
-		args = args[1:]
-	}
-	if p.precision != nil && p.precision.fromArg {
-		if _, ok := args[0].(value.IntValue); !ok {
-			return fmt.Errorf("precision type required int64 value. but specified %T", args[0])
-		}
-		args = args[1:]
-	}
-	return info.validate(args[0])
-}
-
-type FormatFlag int
-
-const (
-	FormatFlagNone  FormatFlag = 0
-	FormatFlagMinus FormatFlag = 1
-	FormatFlagPlus  FormatFlag = 2
-	FormatFlagSpace FormatFlag = 3
-	FormatFlagSharp FormatFlag = 4
-	FormatFlagZero  FormatFlag = 5
-	FormatFlagQuote FormatFlag = 6
-)
-
-type FormatWidth struct {
-	num     int
-	fromArg bool
-}
-
-func (w *FormatWidth) format(args []value.Value) (int, []value.Value, error) {
-	if w == nil {
-		return 0, args, nil
-	}
-	if w.fromArg {
-		width, _ := args[0].ToInt64()
-		if width <= 0 {
-			return 0, args[1:], nil
-		}
-		n, err := helper.SafeInt(width)
-		if err != nil {
-			return 0, args[1:], err
-		}
-		return n, args[1:], nil
-	}
-	if w.num <= 0 {
-		return 0, args, nil
-	}
-	return w.num, args, nil
-}
-
-type FormatPrecision struct {
-	num     int
-	fromArg bool
-}
-
-func (p *FormatPrecision) format(args []value.Value) (int, []value.Value, error) {
-	if p == nil {
-		return 6, args, nil
-	}
-	if p.fromArg {
-		precision, _ := args[0].ToInt64()
-		if precision <= 0 {
-			return -1, args[1:], nil
-		}
-		n, err := helper.SafeInt(precision)
-		if err != nil {
-			return -1, args[1:], err
-		}
-		return n, args[1:], nil
-	}
-	if p.num <= 0 {
-		return -1, args, nil
-	}
-	return p.num, args, nil
+	num, err = strconv.Atoi(s[:n])
+	return num, false, s[n:], err
 }
 
 // parseFormat reports isNull when a NULL argument makes the whole result
 // NULL; %t and %T render a NULL value as the text NULL instead.
 func parseFormat(format string, args ...value.Value) (result string, isNull bool, err error) {
-	ctx := &FormatContext{src: []rune(format)}
-	formatArgs := args
-	out := []rune{}
-	for ctx.idx < len(ctx.src) {
-		c := ctx.current()
-		if c != '%' {
-			out = append(out, c)
-			ctx.progress(1)
+	var out strings.Builder
+	next := func() (value.Value, error) {
+		if len(args) == 0 {
+			return nil, fmt.Errorf("not enough arguments for format")
+		}
+		arg := args[0]
+		args = args[1:]
+		return arg, nil
+	}
+	for {
+		text, rest, found := strings.Cut(format, "%")
+		out.WriteString(text)
+		if !found {
+			break
+		}
+		spec, rest, err := parseFormatSpec(rest)
+		if err != nil {
+			return "", false, err
+		}
+		format = rest
+		if spec.verb == '%' {
+			out.WriteByte('%')
 			continue
 		}
-		ctx.progress(1)
-		if len(ctx.src) <= ctx.idx {
-			return "", false, fmt.Errorf("invalid format")
-		}
-		flag := parseFormatFlag(ctx)
-		width, err := parseFormatWidth(ctx)
-		if err != nil {
-			return "", false, err
-		}
-		precision, err := parseFormatPrecision(ctx)
-		if err != nil {
-			return "", false, err
-		}
-		specifier := ctx.current()
-		param := &FormatParam{
-			flag:      flag,
-			width:     width,
-			precision: precision,
-			specifier: specifier,
-		}
-		info, exists := formatSpecifierTable[param.specifier]
-		if !exists {
-			return "", false, fmt.Errorf("unexpected format type %%%c", specifier)
-		}
-		num := param.requiredArgNum()
-		if len(formatArgs) < num {
-			return "", false, fmt.Errorf("not enough arguments for format")
-		}
-		args := formatArgs[:num]
-		var text []rune
-		switch nullArg(args) {
-		case -1:
-			if err := param.validateArgs(info, args); err != nil {
-				return "", false, fmt.Errorf("invalid argument type: %w", err)
+		if spec.widthArg {
+			arg, err := next()
+			if err != nil || arg == nil {
+				return "", true, err
 			}
-			if text, err = info.parse(param, args); err != nil {
+			if spec.width, err = formatNumberArg(arg, "width"); err != nil {
 				return "", false, err
 			}
-		case num - 1:
-			if specifier != 't' && specifier != 'T' {
-				return "", true, nil
+			if spec.width < 0 {
+				spec.minus, spec.width = true, -spec.width
 			}
-			text = []rune("NULL")
-		default:
+		}
+		if spec.precisionArg {
+			arg, err := next()
+			if err != nil || arg == nil {
+				return "", true, err
+			}
+			if spec.precision, err = formatNumberArg(arg, "precision"); err != nil {
+				return "", false, err
+			}
+			spec.precision = max(spec.precision, -1)
+		}
+		arg, err := next()
+		if err != nil {
+			return "", false, err
+		}
+		if arg == nil && spec.verb != 't' && spec.verb != 'T' {
 			return "", true, nil
 		}
-		if len(formatArgs) > num {
-			formatArgs = formatArgs[num:]
-		} else if num != 0 {
-			formatArgs = nil
+		s, err := spec.format(arg)
+		if err != nil {
+			return "", false, fmt.Errorf("invalid argument type: %w", err)
 		}
-		out = append(out, text...)
-		ctx.progress(1)
+		out.WriteString(s)
 	}
-	return string(out), false, nil
+	return out.String(), false, nil
 }
 
-func parseFormatFlag(ctx *FormatContext) FormatFlag {
-	switch ctx.current() {
-	case '-':
-		ctx.progress(1)
-		return FormatFlagMinus
-	case '+':
-		ctx.progress(1)
-		return FormatFlagPlus
-	case ' ':
-		ctx.progress(1)
-		return FormatFlagSpace
-	case '#':
-		ctx.progress(1)
-		return FormatFlagSharp
-	case '0':
-		ctx.progress(1)
-		return FormatFlagZero
-	case '\'':
-		ctx.progress(1)
-		return FormatFlagQuote
+func formatNumberArg(arg value.Value, name string) (int, error) {
+	if _, ok := arg.(value.IntValue); !ok {
+		return 0, fmt.Errorf("%s type required int64 value. but specified %T", name, arg)
 	}
-	return FormatFlagNone
+	i64, err := arg.ToInt64()
+	if err != nil {
+		return 0, err
+	}
+	return helper.SafeInt(i64)
 }
 
-func parseFormatWidth(ctx *FormatContext) (*FormatWidth, error) {
-	start := ctx.idx
-	end := start
-	for {
-		switch ctx.current() {
-		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-			ctx.progress(1)
-			continue
-		case '*':
-			ctx.progress(1)
-			return &FormatWidth{fromArg: true}, nil
+func (f *formatSpec) format(arg value.Value) (string, error) {
+	switch f.verb {
+	case 'd', 'i', 'u', 'o', 'x', 'X':
+		v, ok := arg.(value.IntValue)
+		if !ok {
+			return "", fmt.Errorf("integer format (%%%c) required int64 type", f.verb)
 		}
-		end = ctx.idx
-		break
+		return f.integer(int64(v)), nil
+	case 'f', 'F', 'e', 'E', 'g', 'G':
+		switch v := arg.(type) {
+		case value.FloatValue:
+			return f.float(float64(v)), nil
+		case *value.NumericValue:
+			return f.number(v.Sign() < 0, ratDigits(new(big.Rat).Abs(v.Rat))), nil
+		}
+		return "", fmt.Errorf("decimal format (%%%c) required float64 or numeric or bignumeric type", f.verb)
+	case 'p', 'P':
+		v, ok := arg.(value.JsonValue)
+		if !ok {
+			return "", fmt.Errorf("printable string format (%%%c) required json type", f.verb)
+		}
+		var text bytes.Buffer
+		if f.verb == 'P' {
+			err := json.Indent(&text, []byte(v), "", "  ")
+			return f.text(text.String()), err
+		}
+		err := json.Compact(&text, []byte(v))
+		return f.text(text.String()), err
+	case 's':
+		v, ok := arg.(value.StringValue)
+		if !ok {
+			return "", fmt.Errorf("string of characters format (%%s) required string type")
+		}
+		return f.text(string(v)), nil
 	}
-	if start != end {
-		width := ctx.src[start:end]
-		i64, err := strconv.ParseInt(string(width), 10, 64)
-		if err != nil {
-			return nil, err
-		}
-		num, err := helper.SafeInt(i64)
-		if err != nil {
-			return nil, err
-		}
-		return &FormatWidth{num: num}, nil
+	if arg == nil {
+		return f.text("NULL"), nil
 	}
-	return nil, nil
+	return f.text(arg.Format(rune(f.verb))), nil
 }
 
-func parseFormatPrecision(ctx *FormatContext) (*FormatPrecision, error) {
-	if ctx.current() != '.' {
-		return nil, nil
+// text truncates a string to the precision and pads it to the width.
+func (f *formatSpec) text(s string) string {
+	if f.precision >= 0 && utf8.RuneCountInString(s) > f.precision {
+		s = string([]rune(s)[:f.precision])
 	}
-	ctx.progress(1)
-	start := ctx.idx
-	end := start
-	for {
-		switch ctx.current() {
-		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-			ctx.progress(1)
-			continue
-		case '*':
-			return &FormatPrecision{fromArg: true}, nil
-		}
-		end = ctx.idx
-		break
-	}
-	if start != end {
-		width := ctx.src[start:end]
-		i64, err := strconv.ParseInt(string(width), 10, 64)
-		if err != nil {
-			return nil, err
-		}
-		num, err := helper.SafeInt(i64)
-		if err != nil {
-			return nil, err
-		}
-		return &FormatPrecision{num: num}, nil
-	}
-	return nil, nil
+	return f.pad("", s, false)
 }
 
-func nullArg(args []value.Value) int {
-	for i, a := range args {
-		if a == nil {
-			return i
+// pad fills a value up to the width, between its sign and its digits when
+// zeros fill it.
+func (f *formatSpec) pad(sign, s string, zeros bool) string {
+	fill := f.width - utf8.RuneCountInString(sign) - utf8.RuneCountInString(s)
+	switch {
+	case fill <= 0:
+		return sign + s
+	case f.minus:
+		return sign + s + strings.Repeat(" ", fill)
+	case zeros && f.zero:
+		return sign + strings.Repeat("0", fill) + s
+	}
+	return strings.Repeat(" ", fill) + sign + s
+}
+
+func (f *formatSpec) sign(negative bool) string {
+	switch {
+	case negative:
+		return "-"
+	case f.plus:
+		return "+"
+	case f.space:
+		return " "
+	}
+	return ""
+}
+
+func (f *formatSpec) integer(v int64) string {
+	magnitude := uint64(v)
+	if v < 0 {
+		magnitude = -magnitude
+	}
+	base, group, separator, prefix := 10, 3, ",", ""
+	switch f.verb {
+	case 'o':
+		base, group, prefix = 8, 4, "0"
+	case 'x', 'X':
+		base, group, separator, prefix = 16, 4, ":", "0x"
+	}
+	digits := strconv.FormatUint(magnitude, base)
+	if f.precision >= 0 {
+		if magnitude == 0 {
+			digits = ""
+		}
+		if missing := f.precision - len(digits); missing > 0 {
+			digits = strings.Repeat("0", missing) + digits
 		}
 	}
-	return -1
+	if f.quote {
+		digits = groupDigits(digits, group, separator)
+	}
+	sign := f.sign(v < 0)
+	if f.sharp && magnitude != 0 && base != 10 && (base != 8 || digits[0] != '0') {
+		sign += prefix
+	}
+	if f.verb == 'X' {
+		sign, digits = strings.ToUpper(sign), strings.ToUpper(digits)
+	}
+	return f.pad(sign, digits, f.precision < 0)
+}
+
+func groupDigits(digits string, size int, separator string) string {
+	var out strings.Builder
+	for i := range len(digits) {
+		if i > 0 && (len(digits)-i)%size == 0 {
+			out.WriteString(separator)
+		}
+		out.WriteByte(digits[i])
+	}
+	return out.String()
+}
+
+func (f *formatSpec) float(v float64) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		s := "inf"
+		if math.IsNaN(v) {
+			s = "nan"
+		}
+		if f.verb == 'F' || f.verb == 'E' || f.verb == 'G' {
+			s = strings.ToUpper(s)
+		}
+		return f.pad(f.sign(v < 0), s, false)
+	}
+	return f.number(math.Signbit(v), floatDigits(math.Abs(v)))
+}
+
+// decimalDigits returns the first n significant digits of a number, rounded
+// half away from zero, and the exponent of the first one. The digits are
+// empty for the number 0 and may be when n is not positive.
+type decimalDigits func(n func(exponent int) int) (digits string, exponent int)
+
+func (f *formatSpec) number(negative bool, decimal decimalDigits) string {
+	precision := f.precision
+	if precision < 0 {
+		precision = 6
+	}
+	var s string
+	switch f.verb {
+	case 'f', 'F':
+		s = f.decimalNotation(decimal, precision)
+	case 'e', 'E':
+		s = f.scientificNotation(decimal, precision)
+	default:
+		precision = max(precision, 1)
+		_, exponent := decimal(func(int) int { return precision })
+		if exponent < -4 || exponent >= precision {
+			s = f.scientificNotation(decimal, precision-1)
+			mantissa, power, _ := strings.Cut(s, "e")
+			s = f.trimZeros(mantissa) + "e" + power
+		} else {
+			s = f.trimZeros(f.decimalNotation(decimal, precision-1-exponent))
+		}
+	}
+	if f.verb == 'E' || f.verb == 'G' {
+		s = strings.ToUpper(s)
+	}
+	return f.pad(f.sign(negative), s, true)
+}
+
+func (f *formatSpec) trimZeros(s string) string {
+	if f.sharp || !strings.Contains(s, ".") {
+		return s
+	}
+	return strings.TrimRight(strings.TrimRight(s, "0"), ".")
+}
+
+func (f *formatSpec) decimalNotation(decimal decimalDigits, precision int) string {
+	digits, exponent := decimal(func(exponent int) int { return exponent + 1 + precision })
+	if digits == "" {
+		exponent = -precision - 1
+	}
+	if exponent < 0 {
+		digits = strings.Repeat("0", -exponent) + digits
+		exponent = 0
+	}
+	if missing := exponent + 1 + precision - len(digits); missing > 0 {
+		digits += strings.Repeat("0", missing)
+	}
+	whole, fraction := digits[:exponent+1], digits[exponent+1:exponent+1+precision]
+	if f.quote {
+		whole = groupDigits(whole, 3, ",")
+	}
+	if fraction != "" || f.sharp {
+		whole += "."
+	}
+	return whole + fraction
+}
+
+func (f *formatSpec) scientificNotation(decimal decimalDigits, precision int) string {
+	digits, exponent := decimal(func(int) int { return precision + 1 })
+	if missing := precision + 1 - len(digits); missing > 0 {
+		digits += strings.Repeat("0", missing)
+	}
+	s := digits[:1]
+	if precision > 0 || f.sharp {
+		s += "."
+	}
+	return fmt.Sprintf("%s%se%+03d", s, digits[1:precision+1], exponent)
+}
+
+// ratDigits returns the digits of a NUMERIC, which are exact.
+func ratDigits(v *big.Rat) decimalDigits {
+	text := v.FloatString(38)
+	whole, fraction, _ := strings.Cut(text, ".")
+	all := strings.TrimLeft(whole+fraction, "0")
+	exponent := len(all) - len(fraction) - 1
+	all = strings.TrimRight(all, "0")
+	return func(n func(int) int) (string, int) {
+		if all == "" {
+			return "", 0
+		}
+		return roundDigits(all, exponent, n(exponent))
+	}
+}
+
+func roundDigits(digits string, exponent, n int) (string, int) {
+	if n < 0 || n >= len(digits) {
+		if n < 0 {
+			return "", exponent
+		}
+		return digits, exponent
+	}
+	return incrementDigits([]byte(digits[:n]), exponent, digits[n] >= '5')
+}
+
+func incrementDigits(digits []byte, exponent int, increment bool) (string, int) {
+	if !increment {
+		return string(digits), exponent
+	}
+	for i := len(digits) - 1; i >= 0; i-- {
+		if digits[i] < '9' {
+			digits[i]++
+			return string(digits), exponent
+		}
+		digits[i] = '0'
+	}
+	return "1" + string(digits), exponent + 1
+}
+
+// floatDigits returns the digits of a FLOAT64. BigQuery scales the number by
+// a power of ten in FLOAT64 arithmetic and then takes one digit at a time, so
+// a tie such as 0.35 rounds up although the number is below 0.35.
+func floatDigits(v float64) decimalDigits {
+	if v == 0 {
+		return func(func(int) int) (string, int) { return "", 0 }
+	}
+	shortest := strconv.FormatFloat(v, 'e', -1, 64)
+	mantissa, power, _ := strings.Cut(shortest, "e")
+	exponent, _ := strconv.Atoi(power)
+	return func(count func(int) int) (string, int) {
+		n := count(exponent)
+		if n < 0 {
+			return "", exponent
+		}
+		if n > 15 {
+			return roundDigits(strings.Replace(mantissa, ".", "", 1), exponent, n)
+		}
+		scaled, exponent := v*math.Pow(10, float64(-exponent)), exponent
+		if exponent < -300 {
+			scaled = v * 1e300 * math.Pow(10, float64(-exponent-300))
+		}
+		if scaled >= 10 {
+			scaled, exponent = scaled/10, exponent+1
+			n = count(exponent)
+		} else if scaled < 1 {
+			scaled, exponent = scaled*10, exponent-1
+			n = count(exponent)
+		}
+		digits := make([]byte, 0, n)
+		for range n {
+			digit := math.Floor(scaled)
+			digits = append(digits, '0'+byte(digit))
+			scaled = (scaled - digit) * 10
+		}
+		return incrementDigits(digits, exponent, scaled >= 5)
+	}
 }

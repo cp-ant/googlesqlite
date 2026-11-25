@@ -114,7 +114,7 @@ func TestUnaryMinusBigNumeric(t *testing.T) {
 	const min = "-578960446186580977117854925043439539266.34992332820282019728792003956564819968"
 	_, err = UNARY_MINUS(numericValue(t, min, true))
 	wantErr := "BIGNUMERIC overflow: -(" + min + ")"
-	if err == nil || err.Error() != wantErr {
+	if err == nil || !strings.HasSuffix(err.Error(), wantErr) {
 		t.Fatalf("UNARY_MINUS(BIGNUMERIC min) error = %v, want %q", err, wantErr)
 	}
 }

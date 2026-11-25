@@ -37,7 +37,7 @@ func BindToCodePoints(args ...value.Value) (value.Value, error) {
 		return nil, fmt.Errorf("TO_CODE_POINTS: invalid number of arguments: got %d, want 1", len(args))
 	}
 	if args[0] == nil {
-		return &value.ArrayValue{}, nil
+		return nil, nil
 	}
 	return TO_CODE_POINTS(args[0])
 }

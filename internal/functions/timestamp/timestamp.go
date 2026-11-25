@@ -2,6 +2,7 @@ package timestamp
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
@@ -18,7 +19,7 @@ func TIMESTAMP(v value.Value, zone string) (value.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		t, err := value.ParseTimestamp(s, loc)
+		t, err := value.ParseTimestampText(strings.TrimSpace(s), loc)
 		if err != nil {
 			return nil, err
 		}
@@ -28,11 +29,7 @@ func TIMESTAMP(v value.Value, zone string) (value.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		modified, err := value.ModifyTimeZone(t, loc)
-		if err != nil {
-			return nil, err
-		}
-		return value.TimestampValue(modified), nil
+		return value.TimestampValue(value.CivilTimeIn(t, loc)), nil
 	case value.TimestampValue:
 		return v, nil
 	}

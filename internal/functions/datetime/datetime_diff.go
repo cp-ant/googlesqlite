@@ -10,20 +10,9 @@ import (
 )
 
 func DATETIME_DIFF(a, b time.Time, part string) (value.Value, error) {
-	diff := a.Sub(b)
-	switch part {
-	case "MICROSECOND":
-		return value.IntValue(diff / time.Microsecond), nil
-	case "MILLISECOND":
-		return value.IntValue(diff / time.Millisecond), nil
-	case "SECOND":
-		return value.IntValue(diff / time.Second), nil
-	case "MINUTE":
-		return value.IntValue(diff / time.Minute), nil
-	case "HOUR":
-		return value.IntValue(diff / time.Hour), nil
+	if unit, ok := helper.TimeUnits[part]; ok {
+		return value.IntValue(helper.BoundariesBetween(a, b, unit)), nil
 	}
-
 	value, err := date.DATE_DIFF(a, b, part)
 	if err != nil {
 		return nil, fmt.Errorf("DATETIME_DIFF: %w", err)

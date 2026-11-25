@@ -102,15 +102,13 @@ func (a *arrayAggWindowNative) Done() (any, error) {
 }
 
 // stringAggWindowNative is the STRING_AGG counterpart. The optional
-// delimiter is passed as the second positional arg (per the
-// predecessor's signature). Default is ",".
+// delimiter is passed as the second positional arg. Default is ",".
 type stringAggWindowNative struct {
-	values      []string
-	delim       string
-	delimSet    bool
-	distinct    bool
-	ignoreNulls bool
-	once        sync.Once
+	values   []*string // nil for a NULL, which adds nothing
+	delim    string
+	distinct bool
+	isBytes  bool
+	once     sync.Once
 }
 
 func NewStringAggWindowNative() func() any {
@@ -124,34 +122,34 @@ func (a *stringAggWindowNative) Step(stepArgs ...any) error {
 	}
 	values, opt := helper.ParseOptions(values...)
 	values, _ = parseWindowOptions(values...)
-	a.once.Do(func() {
-		a.distinct = opt.Distinct
-		a.ignoreNulls = opt.IgnoreNulls
-		a.delim = ","
-	})
 	if len(values) == 0 {
 		return nil
 	}
-	if !a.delimSet && len(values) > 1 && values[1] != nil {
-		s, err := values[1].ToString()
-		if err == nil && s != "" {
-			a.delim = s
+	a.once.Do(func() {
+		a.distinct = opt.Distinct
+		a.delim = ","
+		if len(values) > 1 {
+			a.delim, err = helper.Delimiter(values[1])
 		}
-		a.delimSet = true
-	}
-	v := values[0]
-	if v == nil {
-		if a.ignoreNulls {
-			return nil
-		}
-		a.values = append(a.values, "")
-		return nil
-	}
-	s, err := v.ToString()
+	})
 	if err != nil {
 		return err
 	}
-	a.values = append(a.values, s)
+	if values[0] == nil {
+		a.values = append(a.values, nil)
+		return nil
+	}
+	if b, ok := values[0].(value.BytesValue); ok {
+		a.isBytes = true
+		s := string(b)
+		a.values = append(a.values, &s)
+		return nil
+	}
+	s, err := values[0].ToString()
+	if err != nil {
+		return err
+	}
+	a.values = append(a.values, &s)
 	return nil
 }
 
@@ -163,23 +161,30 @@ func (a *stringAggWindowNative) Inverse(stepArgs ...any) error {
 }
 
 func (a *stringAggWindowNative) Done() (any, error) {
-	if len(a.values) == 0 {
-		return nil, nil
-	}
 	var (
 		out  []string
 		seen = map[string]struct{}{}
 	)
 	for _, s := range a.values {
+		if s == nil {
+			continue
+		}
 		if a.distinct {
-			if _, ok := seen[s]; ok {
+			if _, ok := seen[*s]; ok {
 				continue
 			}
-			seen[s] = struct{}{}
+			seen[*s] = struct{}{}
 		}
-		out = append(out, s)
+		out = append(out, *s)
 	}
-	return value.EncodeValue(value.StringValue(strings.Join(out, a.delim)))
+	if len(out) == 0 {
+		return nil, nil
+	}
+	joined := strings.Join(out, a.delim)
+	if a.isBytes {
+		return value.EncodeValue(value.BytesValue(joined))
+	}
+	return value.EncodeValue(value.StringValue(joined))
 }
 
 // countifWindowNative counts truthy boolean values in the frame.

@@ -20,9 +20,6 @@ func (f *STRING_AGG) Step(v value.Value, delim string, opt *helper.Option) error
 		return nil
 	}
 	f.once.Do(func() {
-		if delim == "" {
-			delim = ","
-		}
 		f.delim = delim
 		f.opt = opt
 	})
@@ -42,17 +39,25 @@ func (f *STRING_AGG) Done() (value.Value, error) {
 	}
 	values := make([]string, 0, len(f.values))
 
-	foundNotNilValue := false
+	isBytes := false
 	for _, v := range f.values {
+		if b, ok := v.Value.(value.BytesValue); ok {
+			isBytes = true
+			values = append(values, string(b))
+			continue
+		}
 		text, err := v.Value.ToString()
 		if err != nil {
 			return nil, err
 		}
-		foundNotNilValue = true
 		values = append(values, text)
 	}
-	if !foundNotNilValue {
+	if len(values) == 0 {
 		return nil, nil
 	}
-	return value.StringValue(strings.Join(values, f.delim)), nil
+	joined := strings.Join(values, f.delim)
+	if isBytes {
+		return value.BytesValue(joined), nil
+	}
+	return value.StringValue(joined), nil
 }

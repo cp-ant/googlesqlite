@@ -12,58 +12,84 @@ type NumericValue struct {
 	IsBigNumeric bool
 }
 
-func (nv *NumericValue) Add(v Value) (Value, error) {
-	z := new(big.Rat)
-	x := nv.Rat
+// The digits of NUMERIC and BIGNUMERIC after the decimal point.
+const (
+	numericScale    = 9
+	bigNumericScale = 38
+)
+
+// NewNumeric returns the NUMERIC or BIGNUMERIC that a number rounds to.
+func NewNumeric(r *big.Rat, isBigNumeric bool) *NumericValue {
+	return &NumericValue{Rat: RoundRat(r, numericDigits(isBigNumeric)), IsBigNumeric: isBigNumeric}
+}
+
+func numericDigits(isBigNumeric bool) int {
+	if isBigNumeric {
+		return bigNumericScale
+	}
+	return numericScale
+}
+
+// RoundRat rounds a number to a decimal place, half away from zero.
+func RoundRat(r *big.Rat, digits int) *big.Rat {
+	half := big.NewRat(1, 2)
+	if r.Sign() < 0 {
+		half.Neg(half)
+	}
+	return TruncateRat(new(big.Rat).Add(r, half.Quo(half, decimalUnit(digits))), digits)
+}
+
+// TruncateRat rounds a number to a decimal place, towards zero.
+func TruncateRat(r *big.Rat, digits int) *big.Rat {
+	unit := decimalUnit(digits)
+	scaled := new(big.Rat).Mul(r, unit)
+	whole := new(big.Rat).SetInt(new(big.Int).Quo(scaled.Num(), scaled.Denom()))
+	return whole.Quo(whole, unit)
+}
+
+// decimalUnit returns ten to the power of digits.
+func decimalUnit(digits int) *big.Rat {
+	places := digits
+	if places < 0 {
+		places = -places
+	}
+	unit := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(places)), nil))
+	if digits < 0 {
+		unit.Inv(unit)
+	}
+	return unit
+}
+
+// arithmetic applies f to two numbers. The result is BIGNUMERIC if either is.
+func (nv *NumericValue) arithmetic(v Value, f func(z, x, y *big.Rat) *big.Rat) (Value, error) {
 	y, err := v.ToRat()
 	if err != nil {
 		return nil, err
 	}
-	nv.Rat = z.Add(x, y)
-	return nv, nil
+	isBig := nv.IsBigNumeric
+	if other, ok := v.(*NumericValue); ok && other.IsBigNumeric {
+		isBig = true
+	}
+	return NewNumeric(f(new(big.Rat), nv.Rat, y), isBig), nil
+}
+
+func (nv *NumericValue) Add(v Value) (Value, error) {
+	return nv.arithmetic(v, (*big.Rat).Add)
 }
 
 func (nv *NumericValue) Sub(v Value) (Value, error) {
-	z := new(big.Rat)
-	x := nv.Rat
-	y, err := v.ToRat()
-	if err != nil {
-		return nil, err
-	}
-	zy := new(big.Rat)
-	nv.Rat = z.Add(x, zy.Neg(y))
-	return nv, nil
+	return nv.arithmetic(v, (*big.Rat).Sub)
 }
 
 func (nv *NumericValue) Mul(v Value) (Value, error) {
-	z := new(big.Rat)
-	x := nv.Rat
-	y, err := v.ToRat()
-	if err != nil {
-		return nil, err
-	}
-	nv.Rat = z.Mul(x, y)
-	return nv, nil
+	return nv.arithmetic(v, (*big.Rat).Mul)
 }
 
-func (nv *NumericValue) Div(v Value) (ret Value, e error) {
-	defer func() {
-		if r := recover(); r != nil {
-			// big.Rat.Inv panics with a plain string on division by
-			// zero, not an error value, so route both kinds through
-			// fmt.Errorf rather than asserting the concrete type.
-			e = fmt.Errorf("NumericValue.Div: %v", r)
-		}
-	}()
-	z := new(big.Rat)
-	x := nv.Rat
-	y, err := v.ToRat()
-	if err != nil {
-		return nil, err
+func (nv *NumericValue) Div(v Value) (Value, error) {
+	if y, err := v.ToRat(); err == nil && y.Sign() == 0 {
+		return nil, fmt.Errorf("NumericValue.Div: division by zero: %s / 0", nv.toString())
 	}
-	zy := new(big.Rat)
-	nv.Rat = z.Mul(x, zy.Inv(y))
-	return nv, nil
+	return nv.arithmetic(v, (*big.Rat).Quo)
 }
 
 func (nv *NumericValue) EQ(v Value) (bool, error) {
@@ -112,7 +138,11 @@ func (nv *NumericValue) LTE(v Value) (bool, error) {
 }
 
 func (nv *NumericValue) ToInt64() (int64, error) {
-	return nv.Rat.Num().Int64(), nil
+	n := RoundRat(nv.Rat, 0).Num()
+	if !n.IsInt64() {
+		return 0, fmt.Errorf("int64 out of range: %s", nv.toString())
+	}
+	return n.Int64(), nil
 }
 
 func (nv *NumericValue) toString() string {
@@ -172,6 +202,13 @@ func (nv *NumericValue) ToRat() (*big.Rat, error) {
 }
 
 func (nv *NumericValue) Format(verb rune) string {
+	if verb == 'T' {
+		name := "NUMERIC"
+		if nv.IsBigNumeric {
+			name = "BIGNUMERIC"
+		}
+		return fmt.Sprintf("%s %q", name, nv.toString())
+	}
 	return nv.toString()
 }
 

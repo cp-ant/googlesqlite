@@ -81,6 +81,21 @@ func RegisterFunc(conn *sqlite3.Conn, name string, fn any, opts FunctionFlags) e
 	nArg := nArgFor(ft)
 	flag := flagBits(opts)
 
+	if direct, ok := fn.(SQLiteFunc); ok {
+		return conn.CreateFunction(name, nArg, flag, func(ctx sqlite3.Context, vargs ...sqlite3.Value) {
+			args := make([]any, len(vargs))
+			for i, v := range vargs {
+				args[i] = decodeValue(v)
+			}
+			ret, err := direct(args...)
+			if err != nil {
+				ctx.ResultError(err)
+				return
+			}
+			applyResult(ctx, ret)
+		})
+	}
+
 	return conn.CreateFunction(name, nArg, flag, func(ctx sqlite3.Context, vargs ...sqlite3.Value) {
 		in, err := buildArgs(ft, vargs)
 		if err != nil {

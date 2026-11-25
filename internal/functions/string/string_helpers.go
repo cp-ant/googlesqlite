@@ -25,7 +25,7 @@ func isDelim(v rune, delimiters []rune) bool {
 //
 // Go's Expand template instead spells group references "${d}" and uses
 // '$' as its sigil, so a literal '$' must be doubled to "$$".
-func normalizeReplacement(repl string) (string, error) {
+func normalizeReplacement(repl string, groups int) (string, error) {
 	var normalized []byte
 	for i := 0; i < len(repl); i++ {
 		switch c := repl[i]; c {
@@ -36,6 +36,9 @@ func normalizeReplacement(repl string) (string, error) {
 			next := repl[i+1]
 			switch {
 			case next >= '0' && next <= '9':
+				if group := int(next - '0'); group > groups {
+					return "", fmt.Errorf("REGEXP_REPLACE: the replacement requests %d matches, but the regular expression only has %d groups", group, groups)
+				}
 				normalized = append(normalized, '$', '{', next, '}')
 			case next == '\\':
 				normalized = append(normalized, '\\')

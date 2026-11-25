@@ -12,15 +12,15 @@ import (
 func DATETIME_ADD(t time.Time, v int64, part string) (value.Value, error) {
 	switch part {
 	case "MICROSECOND":
-		return value.DatetimeValue(t.Add(time.Duration(v) * time.Microsecond)), nil
+		return addDuration(t, v, time.Microsecond)
 	case "MILLISECOND":
-		return value.DatetimeValue(t.Add(time.Duration(v) * time.Millisecond)), nil
+		return addDuration(t, v, time.Millisecond)
 	case "SECOND":
-		return value.DatetimeValue(t.Add(time.Duration(v) * time.Second)), nil
+		return addDuration(t, v, time.Second)
 	case "MINUTE":
-		return value.DatetimeValue(t.Add(time.Duration(v) * time.Minute)), nil
+		return addDuration(t, v, time.Minute)
 	case "HOUR":
-		return value.DatetimeValue(t.Add(time.Duration(v) * time.Hour)), nil
+		return addDuration(t, v, time.Hour)
 	default:
 		date, err := date.DATE_ADD(t, v, part)
 		if err != nil {
@@ -43,6 +43,14 @@ func DATETIME_ADD(t time.Time, v int64, part string) (value.Value, error) {
 			),
 		), nil
 	}
+}
+
+func addDuration(t time.Time, v int64, unit time.Duration) (value.Value, error) {
+	sum, err := helper.AddDuration(t, v, unit)
+	if err != nil {
+		return nil, err
+	}
+	return value.DatetimeValue(sum), nil
 }
 
 var BindDatetimeAdd = helper.Scalar3(func(a, b, c value.Value) (value.Value, error) {

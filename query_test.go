@@ -3684,9 +3684,9 @@ FROM
       ('UA', 'customer_id_2', 'invoice_id_24')])
 GROUP BY country`,
 			expectedRows: [][]any{
-				{"BR", "Eu9/P61VrRgkBrk="},
-				{"CZ", "Eu9/TliDjbmhVEA="},
-				{"UA", "Eu9/Ol8Q5++jVjNOWIONuaFUQA=="},
+				{"BR", "CHAQARgCIAuCBwsQARgKIA8yA4LhAQ=="},
+				{"CZ", "CHAQAhgCIAuCBwsQARgKIA8yA/nkAQ=="},
+				{"UA", "CHAQAhgCIAuCBw0QAhgKIA8yBfnkAc0I"},
 			},
 		},
 		{
@@ -3731,7 +3731,7 @@ FROM
           ('UA', 'customer_id_2', 'invoice_id_24')])
     GROUP BY country
   )`,
-			expectedRows: [][]any{{"Eu9/Ol8Q5++jVjM/rVWtGCQGuU5Yg425oVRA"}},
+			expectedRows: [][]any{{"CHAQBhgCIAuCBxAQAxgPIBQyCNCgOOp9pJMC"}},
 		},
 		{
 			name: "hll_count.extract",
@@ -5444,7 +5444,7 @@ SELECT item FROM Produce WHERE Produce.category = 'vegetable' QUALIFY RANK() OVE
 		{
 			name:        "cast integer to datetime",
 			query:       `WITH toks AS (SELECT "20100317" AS dt) SELECT CAST(dt AS DATETIME) FROM toks;`,
-			expectedErr: "failed to convert 20100317 to time.Time type",
+			expectedErr: `invalid date: "20100317"`,
 		},
 		{
 			name:         "safe cast",
@@ -5550,7 +5550,7 @@ SELECT characters, CHARACTER_LENGTH(characters) FROM example`,
 		{
 			name:         "chr",
 			query:        `SELECT CHR(65), CHR(255), CHR(513), CHR(1024), CHR(97), CHR(0xF9B5), CHR(0), CHR(NULL)`,
-			expectedRows: [][]any{{"A", "ÿ", "ȁ", "Ѐ", "a", "例", "", nil}},
+			expectedRows: [][]any{{"A", "ÿ", "ȁ", "Ѐ", "a", "例", "\x00", nil}},
 		},
 		{
 			name:         "code_points_to_bytes",
@@ -5560,7 +5560,7 @@ SELECT characters, CHARACTER_LENGTH(characters) FROM example`,
 		{
 			name:         "code_points_to_string",
 			query:        `SELECT CODE_POINTS_TO_STRING([65, 255, 513, 1024]), CODE_POINTS_TO_STRING([97, 0, 0xF9B5]), CODE_POINTS_TO_STRING([65, 255, NULL, 1024]), CODE_POINTS_TO_STRING(NULL)`,
-			expectedRows: [][]any{{"AÿȁЀ", "a例", nil, nil}},
+			expectedRows: [][]any{{"AÿȁЀ", "a\x00例", nil, nil}},
 		},
 		// TODO: currently collate function is unsupported.
 		// {
@@ -6363,7 +6363,7 @@ WITH letters AS (
 				{"baz", []any{int64(98), int64(97), int64(122)}},
 				{"giraffe", []any{int64(103), int64(105), int64(114), int64(97), int64(102), int64(102), int64(101)}},
 				{"llama", []any{int64(108), int64(108), int64(97), int64(109), int64(97)}},
-				{nil, []any{}},
+				{nil, nil},
 			},
 		},
 		{
@@ -6816,32 +6816,32 @@ SELECT date, EXTRACT(ISOYEAR FROM date), EXTRACT(YEAR FROM date), EXTRACT(MONTH 
 		{
 			name:        "parse date exceeding month maximum",
 			query:       `SELECT PARSE_DATE("%m", "14")`,
-			expectedErr: "error parsing [14] with format [%m]: could not parse month: part [14] is greater than maximum value [12]",
+			expectedErr: "error parsing [14] with format [%m]: found unparsed text [4]",
 		},
 		{
 			name:        "parse date beneath month minimum",
 			query:       `SELECT PARSE_DATE("%m", "0")`,
-			expectedErr: "error parsing [0] with format [%m]: could not parse month: part [0] is less than minimum value [1]",
+			expectedErr: "error parsing [0] with format [%m]: could not parse month: [0] is not between 1 and 12",
 		},
 		{
 			name:        "parse date exceeding day maximum",
 			query:       `SELECT PARSE_DATE("%d", "32")`,
-			expectedErr: "error parsing [32] with format [%d]: could not parse day number: part [32] is greater than maximum value [31]",
+			expectedErr: "error parsing [32] with format [%d]: found unparsed text [2]",
 		},
 		{
 			name:        "parse date beneath day minimum",
 			query:       `SELECT PARSE_DATE("%d", "0")`,
-			expectedErr: "error parsing [0] with format [%d]: could not parse day number: part [0] is less than minimum value [1]",
+			expectedErr: "error parsing [0] with format [%d]: could not parse day number: [0] is not between 1 and 31",
 		},
 		{
 			name:        "parse date exceeding day of year maximum",
 			query:       `SELECT PARSE_DATE("%j", "367")`,
-			expectedErr: "error parsing [367] with format [%j]: could not parse day of year number: part [367] is greater than maximum value [366]",
+			expectedErr: "error parsing [367] with format [%j]: found unparsed text [7]",
 		},
 		{
 			name:        "parse date beneath day of year minimum",
 			query:       `SELECT PARSE_DATE("%j", "0")`,
-			expectedErr: "error parsing [0] with format [%j]: could not parse day of year number: part [0] is less than minimum value [1]",
+			expectedErr: "error parsing [0] with format [%j]: could not parse day of year number: [0] is not between 1 and 366",
 		},
 		{
 			name:         "parse date with single-digit month %m",
@@ -6876,17 +6876,17 @@ SELECT date, EXTRACT(ISOYEAR FROM date), EXTRACT(YEAR FROM date), EXTRACT(MONTH 
 		{
 			name:        "parse date with %F no day field",
 			query:       `SELECT PARSE_DATE("%F", "2008-01") AS parsed`,
-			expectedErr: "error parsing [2008-01] with format [%F]: could not parse year-month-day format: [-] not found after [2008-01]",
+			expectedErr: "error parsing [2008-01] with format [%F]: mismatch between format character '-' and the text []",
 		},
 		{
 			name:        "parse date with %F no month field",
 			query:       `SELECT PARSE_DATE("%F", "2008") AS parsed`,
-			expectedErr: "error parsing [2008] with format [%F]: could not parse year-month-day format: [-] not found after [2008]",
+			expectedErr: "error parsing [2008] with format [%F]: mismatch between format character '-' and the text []",
 		},
 		{
 			name:        "parse date with %F separator but no month",
 			query:       `SELECT PARSE_DATE("%F", "2008-") AS parsed`,
-			expectedErr: "error parsing [2008-] with format [%F]: could not parse year-month-day format: could not parse month: empty text after [2008-]",
+			expectedErr: "error parsing [2008-] with format [%F]: could not parse month: leading character is not a digit",
 		},
 		{
 			name:         "parse date with %F",
@@ -7097,13 +7097,13 @@ SELECT date, EXTRACT(ISOYEAR FROM date), EXTRACT(YEAR FROM date), EXTRACT(MONTH 
 		{
 			name:        "parse_time with %R without minute element",
 			query:       `SELECT PARSE_TIME("%R", "14")`,
-			expectedErr: "error parsing [14] with format [%R]: could not parse hour:minute format: [:] not found after [14]",
+			expectedErr: "error parsing [14] with format [%R]: mismatch between format character ':' and the text []",
 		},
 
 		{
 			name:        "parse_time with %R without separator",
 			query:       `SELECT PARSE_TIME("%R", "14")`,
-			expectedErr: "error parsing [14] with format [%R]: could not parse hour:minute format: [:] not found after [14]",
+			expectedErr: "error parsing [14] with format [%R]: mismatch between format character ':' and the text []",
 		},
 		{
 			name:         "format_time with %k %l",
@@ -7138,7 +7138,7 @@ SELECT date, EXTRACT(ISOYEAR FROM date), EXTRACT(YEAR FROM date), EXTRACT(MONTH 
 		{
 			name:        "parse time ( the seconds element is in different locations )",
 			query:       `SELECT PARSE_TIME("%S:%I:%M", "07:30:00")`,
-			expectedErr: "error parsing [07:30:00] with format [%S:%I:%M]: could not parse hour number: part [30] is greater than maximum value [12]",
+			expectedErr: "error parsing [07:30:00] with format [%S:%I:%M]: mismatch between format character ':' and the text [0:00]",
 		},
 		{
 			name:        "parse time ( one of the seconds elements is missing )",
@@ -7931,9 +7931,9 @@ With CoordinatesTable AS (
     (SELECT 3 AS id, [50,60] AS coordinates))
 SELECT TO_JSON(t) AS json_objects FROM CoordinatesTable AS t`,
 			expectedRows: [][]any{
-				{`{"id":1,"coordinates":[10,20]}`},
-				{`{"id":2,"coordinates":[30,40]}`},
-				{`{"id":3,"coordinates":[50,60]}`},
+				{`{"coordinates":[10,20],"id":1}`},
+				{`{"coordinates":[30,40],"id":2}`},
+				{`{"coordinates":[50,60],"id":3}`},
 			},
 		},
 		{

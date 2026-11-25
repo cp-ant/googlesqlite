@@ -2,7 +2,10 @@ package internal
 
 import (
 	"fmt"
+	"strings"
+	"sync"
 
+	"github.com/goccy/go-googlesql"
 	"github.com/goccy/go-json"
 
 	"github.com/goccy/googlesqlite/internal/value"
@@ -17,6 +20,10 @@ func CAST(expr value.Value, fromType, toType *Type, isSafeCast bool) (value.Valu
 	if err != nil {
 		return nil, fmt.Errorf("failed to get googlesql type from cast target type: %w", err)
 	}
+	return castBetween(expr, from, to, isSafeCast)
+}
+
+func castBetween(expr value.Value, from, to googlesql.Googlesql_TypeNode, isSafeCast bool) (value.Value, error) {
 	fromValue, err := CastValue(from, expr)
 	if err != nil {
 		if isSafeCast {
@@ -46,17 +53,39 @@ func bindCast(args ...value.Value) (value.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	var fromType Type
-	if err := json.Unmarshal([]byte(jsonEncodedFromType), &fromType); err != nil {
-		return nil, err
+	from, err := castType(jsonEncodedFromType)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get googlesql type from cast base type: %w", err)
 	}
-	var toType Type
-	if err := json.Unmarshal([]byte(jsonEncodedToType), &toType); err != nil {
-		return nil, err
+	to, err := castType(jsonEncodedToType)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get googlesql type from cast target type: %w", err)
 	}
 	isSafeCast, err := args[3].ToBool()
 	if err != nil {
 		return nil, err
 	}
-	return CAST(args[0], &fromType, &toType, isSafeCast)
+	return castBetween(args[0], from, to, isSafeCast)
+}
+
+var castTypes sync.Map // googlesql.Googlesql_TypeNode by JSON text
+
+// castType builds a type once for all the rows that are cast to it.
+func castType(jsonEncoded string) (googlesql.Googlesql_TypeNode, error) {
+	if typ, ok := castTypes.Load(jsonEncoded); ok {
+		return typ.(googlesql.Googlesql_TypeNode), nil
+	}
+	var decoded Type
+	if err := json.Unmarshal([]byte(jsonEncoded), &decoded); err != nil {
+		return nil, err
+	}
+	typ, err := decoded.ToGoogleSQLType()
+	if err != nil {
+		return nil, err
+	}
+	// What a PROTO or an ENUM stands for depends on what is registered.
+	if typ != nil && !strings.Contains(jsonEncoded, "PROTO") && !strings.Contains(jsonEncoded, "ENUM") {
+		castTypes.Store(jsonEncoded, typ)
+	}
+	return typ, nil
 }

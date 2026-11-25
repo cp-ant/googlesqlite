@@ -309,15 +309,12 @@ func TestBindLastDay(t *testing.T) {
 		t.Fatalf("YEAR last day = %v, want 2024-12-31", tt)
 	}
 
-	for _, part := range []string{"WEEK", "WEEK_MONDAY", "WEEK_TUESDAY", "WEEK_WEDNESDAY", "WEEK_THURSDAY", "WEEK_FRIDAY", "WEEK_SATURDAY", "ISOWEEK", "ISOYEAR"} {
+	for _, part := range []string{"WEEK", "WEEK_MONDAY", "WEEK_TUESDAY", "WEEK_WEDNESDAY", "WEEK_THURSDAY", "WEEK_FRIDAY", "WEEK_SATURDAY", "ISOWEEK", "ISOYEAR", "QUARTER"} {
 		if _, err := BindLastDay(d, value.StringValue(part)); err != nil {
 			t.Errorf("LAST_DAY(%s): %v", part, err)
 		}
 	}
 
-	if _, err := BindLastDay(d, value.StringValue("QUARTER")); err == nil {
-		t.Fatalf("QUARTER is documented as unimplemented and should error")
-	}
 	if _, err := BindLastDay(d, value.StringValue("BAD")); err == nil {
 		t.Fatalf("invalid part should error")
 	}

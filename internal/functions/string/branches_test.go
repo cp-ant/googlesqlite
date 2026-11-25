@@ -1,6 +1,7 @@
 package string_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ import (
 func TestRegexpExtractAllBytes(t *testing.T) {
 	t.Parallel()
 
-	got, err := strfn.REGEXP_EXTRACT_ALL(value.BytesValue("a1b2c3"), `\d`)
+	got, err := strfn.REGEXP_EXTRACT_ALL(value.BytesValue("a1b2c3"), value.BytesValue(`\d`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestRegexpExtractAllNullSkip(t *testing.T) {
 func TestRegexpExtractAllBadRegex(t *testing.T) {
 	t.Parallel()
 
-	if _, err := strfn.REGEXP_EXTRACT_ALL(value.StringValue("a"), "("); err == nil {
+	if _, err := strfn.REGEXP_EXTRACT_ALL(value.StringValue("a"), value.StringValue("(")); err == nil {
 		t.Fatal("expected error for bad regex")
 	}
 }
@@ -63,7 +64,7 @@ func TestRegexpExtractAllBadRegex(t *testing.T) {
 func TestRegexpExtractAllUnsupportedType(t *testing.T) {
 	t.Parallel()
 
-	if _, err := strfn.REGEXP_EXTRACT_ALL(value.IntValue(1), `\d`); err == nil {
+	if _, err := strfn.REGEXP_EXTRACT_ALL(value.IntValue(1), value.StringValue(`\d`)); err == nil {
 		t.Fatal("expected error for unsupported type")
 	}
 }
@@ -73,7 +74,7 @@ func TestRegexpExtractAllUnsupportedType(t *testing.T) {
 func TestRegexpExtractAllEmptyResult(t *testing.T) {
 	t.Parallel()
 
-	got, err := strfn.REGEXP_EXTRACT_ALL(value.StringValue("abc"), `\d`)
+	got, err := strfn.REGEXP_EXTRACT_ALL(value.StringValue("abc"), value.StringValue(`\d`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +122,20 @@ func TestFormatFlagsAcceptedShapes(t *testing.T) {
 		{"F_alias_f", "%F", []value.Value{value.FloatValue(1.5)}, "1.500000"},
 		// Width >0 with non-zero flag pads with spaces (float).
 		{"width_float_space", "%6f", []value.Value{value.FloatValue(1.5)}, "1.500000"},
+		{"octal_groups", "%'o", []value.Value{value.IntValue(55555)}, "15,4403"},
+		{"hex_groups", "%'x", []value.Value{value.IntValue(12345678)}, "bc:614e"},
+		{"left_justified_int", "%-5d|", []value.Value{value.IntValue(5)}, "5    |"},
+		{"left_justified_string", "%-5s|", []value.Value{value.StringValue("ab")}, "ab   |"},
+		{"truncated_string", "%6.3s|", []value.Value{value.StringValue("abcdef")}, "   abc|"},
+		{"flags_in_any_order", "%+-5d|", []value.Value{value.IntValue(5)}, "+5   |"},
+		{"hex_prefix", "%#08x", []value.Value{value.IntValue(255)}, "0x0000ff"},
+		{"digits_of_an_int", "%6.3d|", []value.Value{value.IntValue(5)}, "   005|"},
+		{"grouped_float", "%'.2f", []value.Value{value.FloatValue(-1234567.891)}, "-1,234,567.89"},
+		{"whole_float", "%.0f", []value.Value{value.FloatValue(2.5)}, "3"},
+		{"decimal_point", "%#.0f", []value.Value{value.FloatValue(2.6)}, "3."},
+		{"trailing_zeros", "%#g", []value.Value{value.FloatValue(1)}, "1.00000"},
+		{"precision_star", "%*.*f|", []value.Value{value.IntValue(10), value.IntValue(2), value.FloatValue(1.2345)}, "      1.23|"},
+		{"not_finite", "%010F|", []value.Value{value.FloatValue(math.Inf(1))}, "       INF|"},
 		// Width >0 with zero flag for float.
 		{"width_float_zero", "%010.2f", []value.Value{value.FloatValue(1.5)}, "0000001.50"},
 	}
@@ -136,46 +151,6 @@ func TestFormatFlagsAcceptedShapes(t *testing.T) {
 			s, _ := got.ToString()
 			if s != c.want {
 				t.Fatalf("BindFormat(%q) = %q, want %q", c.fmt, s, c.want)
-			}
-		})
-	}
-}
-
-// TestFormatFlagsRejectedCombinations covers the explicit
-// "currently doesn't support" branches.
-func TestFormatFlagsRejectedCombinations(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name string
-		fmt  string
-		args []value.Value
-		want string // substring of expected error
-	}{
-		// `'` flag not supported for non-`d`/`i` specifier.
-		{"quote_on_octal", "%'o", []value.Value{value.IntValue(7)}, "doesn't support"},
-		// `-` flag not supported for integer.
-		{"minus_on_int", "%-d", []value.Value{value.IntValue(7)}, "doesn't support"},
-		// `#` flag not supported for integer.
-		{"sharp_on_int", "%#d", []value.Value{value.IntValue(7)}, "doesn't support"},
-		// `-` flag not supported for float.
-		{"minus_on_float", "%-f", []value.Value{value.FloatValue(1)}, "doesn't support"},
-		// `#` flag not supported for float.
-		{"sharp_on_float", "%#f", []value.Value{value.FloatValue(1)}, "doesn't support"},
-		// `'` flag not supported for float.
-		{"quote_on_float", "%'f", []value.Value{value.FloatValue(1)}, "doesn't support"},
-	}
-	for _, c := range cases {
-		c := c
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			args := append([]value.Value{value.StringValue(c.fmt)}, c.args...)
-			_, err := strfn.BindFormat(args...)
-			if err == nil {
-				t.Fatalf("expected error for %q", c.fmt)
-			}
-			if !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("err %q does not contain %q", err.Error(), c.want)
 			}
 		})
 	}

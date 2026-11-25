@@ -15,8 +15,8 @@ import (
 // Done over the active frame.
 
 // distinctNumericWindow buffers the typed numeric values currently in
-// the frame. It's the shared base for SUM_DISTINCT / COUNT_DISTINCT /
-// AVG_DISTINCT — each defines its own Done() over the deduped slice.
+// the frame. It's the shared base for SUM_DISTINCT and
+// AVG_DISTINCT: each defines its own Done() over the deduped slice.
 type distinctNumericWindow struct {
 	values []float64
 	hasInt []bool // parallel: true → original was integer (preserves sum int64 case)
@@ -32,8 +32,11 @@ func (d *distinctNumericWindow) appendValue(v value.Value) error {
 		d.null = append(d.null, true)
 		return nil
 	}
-	// Try to capture the value as int64 first; fall back to float64.
-	if iv, err := v.ToInt64(); err == nil {
+	if _, ok := v.(value.IntValue); ok {
+		iv, err := v.ToInt64()
+		if err != nil {
+			return err
+		}
 		d.values = append(d.values, float64(iv))
 		d.ints = append(d.ints, iv)
 		d.hasInt = append(d.hasInt, true)
@@ -88,14 +91,23 @@ func (d *distinctNumericWindow) activeDistinct() (vals []float64, allInt bool, i
 	return vals, allInt, intVals
 }
 
-// stepArgs strips option markers and forwards the value to appendValue.
-func (d *distinctNumericWindow) stepArgs(stepArgs ...any) error {
+// windowValues decodes the arguments of a step without its option markers.
+func windowValues(stepArgs ...any) ([]value.Value, error) {
 	values, err := value.ConvertArgs(stepArgs...)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	values, _ = helper.ParseOptions(values...)
 	values, _ = parseWindowOptions(values...)
+	return values, nil
+}
+
+// stepArgs strips option markers and forwards the value to appendValue.
+func (d *distinctNumericWindow) stepArgs(stepArgs ...any) error {
+	values, err := windowValues(stepArgs...)
+	if err != nil {
+		return err
+	}
 	if len(values) == 0 {
 		return d.appendValue(nil)
 	}
@@ -133,17 +145,46 @@ func (a *sumDistinctWindow) Done() (any, error) {
 
 // --- COUNT(DISTINCT x) OVER ... ------------------------------------
 
-type countDistinctWindow struct{ distinctNumericWindow }
+// countDistinctWindow keeps the frame's values as comparable keys, with ""
+// for a NULL, because COUNT takes every groupable type.
+type countDistinctWindow struct{ keys []string }
 
 func NewCountDistinctWindowNative() func() any {
 	return func() any { return &countDistinctWindow{} }
 }
 
-func (a *countDistinctWindow) Step(args ...any) error { return a.stepArgs(args...) }
-func (a *countDistinctWindow) Inverse(_ ...any) error { a.popFront(); return nil }
+func (a *countDistinctWindow) Step(args ...any) error {
+	values, err := windowValues(args...)
+	if err != nil {
+		return err
+	}
+	if len(values) == 0 || values[0] == nil {
+		a.keys = append(a.keys, "")
+		return nil
+	}
+	key, err := values[0].ToString()
+	if err != nil {
+		return err
+	}
+	a.keys = append(a.keys, "v"+key)
+	return nil
+}
+
+func (a *countDistinctWindow) Inverse(_ ...any) error {
+	if len(a.keys) > 0 {
+		a.keys = a.keys[1:]
+	}
+	return nil
+}
+
 func (a *countDistinctWindow) Done() (any, error) {
-	vals, _, _ := a.activeDistinct()
-	return int64(len(vals)), nil
+	seen := map[string]struct{}{}
+	for _, key := range a.keys {
+		if key != "" {
+			seen[key] = struct{}{}
+		}
+	}
+	return int64(len(seen)), nil
 }
 
 // --- AVG(DISTINCT x) OVER ... --------------------------------------

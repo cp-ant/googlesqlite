@@ -7,9 +7,5 @@ import (
 )
 
 func SQRT(x value.Value) (value.Value, error) {
-	f, err := x.ToFloat64()
-	if err != nil {
-		return nil, err
-	}
-	return value.FloatValue(math.Sqrt(f)), nil
+	return floatFunction("SQRT", x, math.Sqrt)
 }

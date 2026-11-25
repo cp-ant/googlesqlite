@@ -26,6 +26,9 @@ type funcInfo struct {
 	// constant-folding it. Required for functions like GENERATE_UUID
 	// or CURRENT_TIMESTAMP whose result must vary per call.
 	NonDeterministic bool
+	// ReadsOnly, when true, says that the function neither changes its
+	// arguments nor keeps them, so that they can be shared between calls.
+	ReadsOnly bool
 }
 
 type aggregateFuncInfo struct {
@@ -40,17 +43,6 @@ type windowFuncInfo struct {
 
 // BIT_CAST_TO_* are wired through Scalar1 in normalFuncs; no
 // per-function bindXxx helper is needed.
-
-// bindBool / bindInt64 are identity passthroughs: they must observe a
-// NULL argument and return it unchanged, so they use Scalar1KeepNull
-// (arity check only, no NULL short-circuit).
-var bindBool = helper.Scalar1KeepNull(func(v value.Value) (value.Value, error) {
-	return v, nil
-})
-
-var bindInt64 = helper.Scalar1KeepNull(func(v value.Value) (value.Value, error) {
-	return v, nil
-})
 
 // bindDouble implements `FLOAT64(json_expr[, wide_number_mode])`.
 // Strict: errors on non-numeric JSON. wide_number_mode controls

@@ -3,6 +3,7 @@ package value
 import (
 	"fmt"
 	"math/big"
+	"math/bits"
 	"time"
 )
 
@@ -13,7 +14,11 @@ func (iv IntValue) Add(v Value) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return IntValue(int64(iv) + v2), nil
+	sum := int64(iv) + v2
+	if (sum > int64(iv)) != (v2 > 0) {
+		return nil, fmt.Errorf("%w: integer overflow: %d + %d", ErrOutOfRange, iv, v2)
+	}
+	return IntValue(sum), nil
 }
 
 func (iv IntValue) Sub(v Value) (Value, error) {
@@ -21,7 +26,11 @@ func (iv IntValue) Sub(v Value) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return IntValue(int64(iv) - v2), nil
+	diff := int64(iv) - v2
+	if (diff < int64(iv)) != (v2 > 0) {
+		return nil, fmt.Errorf("%w: integer overflow: %d - %d", ErrOutOfRange, iv, v2)
+	}
+	return IntValue(diff), nil
 }
 
 func (iv IntValue) Mul(v Value) (Value, error) {
@@ -29,7 +38,19 @@ func (iv IntValue) Mul(v Value) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
+	high, low := bits.Mul64(magnitude(int64(iv)), magnitude(v2))
+	limit := uint64(1) << 63
+	if negative := (iv < 0) != (v2 < 0); high != 0 || low > limit || (low == limit && !negative) {
+		return nil, fmt.Errorf("%w: integer overflow: %d * %d", ErrOutOfRange, iv, v2)
+	}
 	return IntValue(int64(iv) * v2), nil
+}
+
+func magnitude(i int64) uint64 {
+	if i < 0 {
+		return -uint64(i)
+	}
+	return uint64(i)
 }
 
 func (iv IntValue) Div(v Value) (Value, error) {

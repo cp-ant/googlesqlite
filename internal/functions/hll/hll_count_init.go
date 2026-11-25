@@ -1,67 +1,35 @@
 package hll
 
 import (
-	"sync"
+	"fmt"
 
-	"github.com/DataDog/go-hll"
-	"github.com/spaolacci/murmur3"
-
-	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
 type HLL_COUNT_INIT struct {
-	once sync.Once
-	hll  *hll.Hll
+	sketch *Sketch
 }
 
-func (f *HLL_COUNT_INIT) Step(input value.Value, precision int64, opt *helper.Option) (e error) {
-	f.once.Do(func() {
-		log2m, err := helper.SafeInt(precision)
-		if err != nil {
-			e = err
-			return
-		}
-		h, err := hll.NewHll(hll.Settings{Log2m: log2m})
-		if err != nil {
-			e = err
-		}
-		f.hll = &h
-	})
-	var v uint64
-	switch input.(type) {
-	case value.IntValue:
-		s, err := input.ToString()
-		if err != nil {
-			return err
-		}
-		v = murmur3.Sum64([]byte(s))
-	case *value.NumericValue:
-		b, err := input.ToBytes()
-		if err != nil {
-			return err
-		}
-		v = murmur3.Sum64(b)
-	case value.StringValue:
-		s, err := input.ToString()
-		if err != nil {
-			return err
-		}
-		v = murmur3.Sum64([]byte(s))
-	case value.BytesValue:
-		b, err := input.ToBytes()
-		if err != nil {
-			return err
-		}
-		v = murmur3.Sum64(b)
+func (f *HLL_COUNT_INIT) Step(input value.Value, precision int64) error {
+	if input == nil {
+		return nil
 	}
-	f.hll.AddRaw(v)
+	if f.sketch == nil {
+		sketch, err := NewSketch(precision)
+		if err != nil {
+			return err
+		}
+		f.sketch = sketch
+	}
+	if !f.sketch.Add(input) {
+		return fmt.Errorf("HLL_COUNT.INIT: unsupported type %T", input)
+	}
 	return nil
 }
 
 func (f *HLL_COUNT_INIT) Done() (value.Value, error) {
-	if f.hll == nil {
+	if f.sketch == nil {
 		return nil, nil
 	}
-	return value.BytesValue(f.hll.ToBytes()), nil
+	return value.BytesValue(f.sketch.Bytes()), nil
 }

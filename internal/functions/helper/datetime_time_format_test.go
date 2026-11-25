@@ -44,11 +44,11 @@ func TestFormatTimeAllSpecifiers(t *testing.T) {
 		{"%e", "%e", FormatTypeDate, "15"},
 		{"%F", "%F", FormatTypeDate, "2026-05-15"},
 		{"%G", "%G", FormatTypeDate, "2026"},
-		{"%g", "%g", FormatTypeDate, "2026"},
+		{"%g", "%g", FormatTypeDate, "26"},
 		{"%H", "%H", FormatTypeTime, "03"},
 		{"%h", "%h", FormatTypeDate, "May"},
 		{"%I", "%I", FormatTypeTime, "03"},
-		{"%J", "%J", FormatTypeDate, "2026"},
+		{"%J", "%J", FormatTypeDate, "138"},
 		{"%j", "%j", FormatTypeDate, "135"},
 		{"%k", "%k", FormatTypeTime, " 3"},
 		{"%l", "%l", FormatTypeTime, " 3"},
@@ -60,20 +60,20 @@ func TestFormatTimeAllSpecifiers(t *testing.T) {
 		{"%Q", "%Q", FormatTypeDate, "2"}, // day-of-year 135 -> Q2
 		{"%R", "%R", FormatTypeTime, "03:04"},
 		{"%S", "%S", FormatTypeTime, "05"},
-		{"%s", "%s", FormatTypeTime, "1778814245"}, // unix seconds for 2026-05-15 03:04:05 UTC
+		{"%s", "%s", FormatTypeTimestamp, "1778814245"}, // unix seconds for 2026-05-15 03:04:05 UTC
 		{"%T", "%T", FormatTypeTime, "03:04:05"},
 		{"%t", "%t", FormatTypeDate, "\t"},
-		{"%U", "%U", FormatTypeDate, "20"},
+		{"%U", "%U", FormatTypeDate, "19"},
 		{"%u", "%u", FormatTypeDate, "5"},
 		{"%V", "%V", FormatTypeDate, "20"},
-		{"%W", "%W", FormatTypeDate, "20"},
-		{"%w", "%w", FormatTypeDate, "19"}, // weekNumberZeroBaseFormatter is ISOWeek-1.
+		{"%W", "%W", FormatTypeDate, "19"},
+		{"%w", "%w", FormatTypeDate, "5"},
 		{"%X", "%X", FormatTypeTime, "03:04:05"},
 		{"%x", "%x", FormatTypeDate, "05/15/26"},
 		{"%Y", "%Y", FormatTypeDate, "2026"},
 		{"%y", "%y", FormatTypeDate, "26"},
 		{"%Z", "%Z", FormatTypeTimestamp, "UTC"},
-		{"%z", "%z", FormatTypeTimestamp, "0"},
+		{"%z", "%z", FormatTypeTimestamp, "+0000"},
 		{"%%", "%%", FormatTypeDate, "%"},
 	}
 	for _, c := range cases {
@@ -174,35 +174,24 @@ func TestFormatTimeLiteralAfterCombination(t *testing.T) {
 	}
 }
 
-// TestFormatTimeErrors covers the FormatTime error paths.
-func TestFormatTimeErrors(t *testing.T) {
+// TestFormatTimeKeepsOtherText makes sure that what is no format element, or
+// is one of another type, stays as it is.
+func TestFormatTimeKeepsOtherText(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name   string
-		format string
-		typ    TimeFormatType
-	}{
-		// Trailing `%` with no specifier.
-		{"trailing_percent", "%", FormatTypeDate},
-		// Trailing `%E` with no specifier.
-		{"trailing_percent_E", "%E", FormatTypeDate},
-		// Unknown specifier.
-		{"unknown_specifier", "%~", FormatTypeDate},
-		// Date specifier used with type=Time.
-		{"unavailable_for_type", "%Y", FormatTypeTime},
-		// Unavailable %E* for type=Date.
-		{"unavailable_E_for_type", "%E*S", FormatTypeDate},
-		// Unknown %E specifier.
-		{"unknown_E_specifier", "%E9X", FormatTypeDate},
-	}
-	for _, c := range cases {
-		c := c
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := FormatTime(c.format, &referenceTime, c.typ); err == nil {
-				t.Fatalf("expected error for %q", c.format)
-			}
-		})
+	for format, typ := range map[string]TimeFormatType{
+		"%":      FormatTypeDate,
+		"%E":     FormatTypeDate,
+		"%~":     FormatTypeDate,
+		"%Y":     FormatTypeTime,
+		"%E*S":   FormatTypeDate,
+		"%E9X":   FormatTypeDate,
+		"%H:%M":  FormatTypeDate,
+		"%Z %Ez": FormatTypeDatetime,
+	} {
+		got, err := FormatTime(format, &referenceTime, typ)
+		if err != nil || got != format {
+			t.Errorf("FormatTime(%q) = %q, %v", format, got, err)
+		}
 	}
 }
 
@@ -238,9 +227,8 @@ func TestParseTimeFormatRoundtrip(t *testing.T) {
 		// %B / %b populate the month.
 		{name: "month_full", format: "%B", target: "May", typ: FormatTypeDate, expectMonth: time.May},
 		{name: "month_short", format: "%b", target: "May", typ: FormatTypeDate, expectMonth: time.May},
-		// %C parses a century -> year = c*100 - 99 (1->1901, 20->1901+1900=2001-ish).
-		// We only assert the parse succeeds and the year is set.
-		{name: "century", format: "%C", target: "20", typ: FormatTypeDate, expectYear: 1901},
+		// %C parses a century.
+		{name: "century", format: "%C", target: "20", typ: FormatTypeDate, expectYear: 2000},
 		// %c is ANSIC: "Mon Jan 02 15:04:05 2006".
 		{name: "ansic", format: "%c", target: "Fri May 15 03:04:05 2026", typ: FormatTypeTimestamp, expectYear: 2026, expectMonth: time.May, expectDay: 15, expectHour: 3, expectMin: 4, expectSec: 5},
 		// %D parses month/day/year (year-without-century).
@@ -422,21 +410,15 @@ func TestParseTimeFormatErrors(t *testing.T) {
 		match  string // substring of expected error
 	}{
 		{"trailing_percent", "%", "x", FormatTypeDate, "invalid"},
-		{"trailing_percent_E", "%E", "x", FormatTypeDate, "invalid"},
+		{"trailing_percent_E", "%E", "x", FormatTypeDate, "unexpected"},
 		{"unknown_specifier", "%~", "x", FormatTypeDate, "unexpected"},
-		{"unavailable_specifier", "%Y", "2026", FormatTypeTime, "unavailable"},
+		{"unavailable_specifier", "%Y", "2026", FormatTypeTime, "not allowed"},
 		{"unknown_E_specifier", "%E9X", "x", FormatTypeDate, "unexpected"},
-		{"target_too_short", "%Y", "", FormatTypeDate, "invalid"},
+		{"target_too_short", "%Y", "", FormatTypeDate, "could not parse"},
 		{"unparsed_trailing_text", "%Y", "2026XYZ", FormatTypeDate, "unparsed"},
-		{"E_target_too_short_or_invalid", "%E2S", "", FormatTypeTime, "invalid"},
-		// %P (small am/pm) is a format-only specifier; parsing it errors.
-		{"P_parse_fails", "%P", "am", FormatTypeTime, "cannot be used"},
-		// %s (unix seconds) expects exactly 10 chars.
-		{"unixsec_too_short", "%s", "12345", FormatTypeTime, "unexpected"},
-		// %s with negative numeric body is rejected.
-		{"unixsec_negative", "%s", "-100000000", FormatTypeTime, "invalid unixtime"},
+		{"E_target_too_short_or_invalid", "%E2S", "", FormatTypeTime, "could not parse"},
 		// %C with non-numeric body is rejected.
-		{"century_non_numeric", "%C", "ab", FormatTypeDate, "unexpected"},
+		{"century_non_numeric", "%C", "ab", FormatTypeDate, "could not parse"},
 		// %A with garbage target.
 		{"weekday_invalid", "%A", "Notaday!!", FormatTypeDate, "unexpected"},
 		// %a with too-short target.
@@ -485,39 +467,6 @@ func TestParseTimeFormatLiteralAndWhitespace(t *testing.T) {
 	}
 }
 
-// TestTimeFormatTypeString covers the TimeFormatType.String branch
-// matrix including the unknown fallback.
-func TestTimeFormatTypeString(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		typ  TimeFormatType
-		want string
-	}{
-		{FormatTypeDate, "date"},
-		{FormatTypeDatetime, "datetime"},
-		{FormatTypeTime, "time"},
-		{FormatTypeTimestamp, "timestamp"},
-		{TimeFormatType(99), "unknown"},
-	}
-	for _, c := range cases {
-		if got := c.typ.String(); got != c.want {
-			t.Errorf("%d: got %q want %q", c.typ, got, c.want)
-		}
-	}
-}
-
-// TestFormatTimeInfoAvailable exercises FormatTimeInfo.Available.
-func TestFormatTimeInfoAvailable(t *testing.T) {
-	t.Parallel()
-	info := &FormatTimeInfo{AvailableTypes: []TimeFormatType{FormatTypeDate}}
-	if !info.Available(FormatTypeDate) {
-		t.Fatal("date should be available")
-	}
-	if info.Available(FormatTypeTime) {
-		t.Fatal("time should not be available")
-	}
-}
-
 // TestParseTimeFormatTargetExhausted hits the "invalid target text"
 // branch by making the format demand a token after the target ends.
 func TestParseTimeFormatTargetExhausted(t *testing.T) {
@@ -552,48 +501,6 @@ func TestFormatTimeYearWithoutCenturyLow(t *testing.T) {
 	}
 	if got != "05" {
 		t.Fatalf("got %q", got)
-	}
-}
-
-// TestParseTimeFormatUnimplementedSpecifiers covers the parser stubs
-// that return "unimplemented" errors. These are valid format
-// specifiers that the upstream documentation classifies as "format-
-// only" or that the project hasn't yet wired through the parser; the
-// shipping behavior is to surface a clear error rather than silently
-// produce wrong output.
-func TestParseTimeFormatUnimplementedSpecifiers(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name   string
-		format string
-		typ    TimeFormatType
-	}{
-		{"isoYear_G", "%G", FormatTypeDate},
-		{"isoCentury_g", "%g", FormatTypeDate},
-		{"newline_n", "%n", FormatTypeDate},
-		{"tab_t", "%t", FormatTypeDate},
-		{"quarter_Q", "%Q", FormatTypeDate},
-		{"weekOfYear_U", "%U", FormatTypeDate},
-		{"isoWeekday_u", "%u", FormatTypeDate},
-		{"weekOfYearISO_V", "%V", FormatTypeDate},
-		{"weekOfYear_W", "%W", FormatTypeDate},
-		{"weekNumber0_w", "%w", FormatTypeDate},
-		{"timezone_Z", "%Z", FormatTypeTimestamp},
-		{"timezoneOffset_z", "%z", FormatTypeTimestamp},
-		{"escape_%", "%%", FormatTypeDate},
-		{"isoYearJ", "%J", FormatTypeDate},
-	}
-	for _, c := range cases {
-		c := c
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			// Use a non-empty target so the parser dispatches to the
-			// specifier (rather than failing on "invalid target text"
-			// before reaching it).
-			if _, err := ParseTimeFormat(c.format, "12345", c.typ); err == nil {
-				t.Fatalf("expected error for %s", c.format)
-			}
-		})
 	}
 }
 
@@ -791,7 +698,7 @@ func TestParseTimeFormatStaticTextMismatch(t *testing.T) {
 }
 
 // TestFormatTimeFractionalSecondsWideAndZero exercises the
-// timePrecisionFormatter for boundary precisions.
+// boundary precisions.
 func TestFormatTimeFractionalSecondsBoundary(t *testing.T) {
 	t.Parallel()
 	tm := time.Date(2026, 5, 15, 3, 4, 5, 0, time.UTC) // nanoseconds 0

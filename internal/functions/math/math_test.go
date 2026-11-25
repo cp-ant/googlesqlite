@@ -55,7 +55,7 @@ func TestUnaryMath(t *testing.T) {
 		{"LN e", LN, gomath.E, 1},
 		{"LOG10 100", LOG10, 100, 2},
 		{"EXP 0", EXP, 0, 1},
-		{"TRUNC 3.7", TRUNC, 3.7, 3},
+		{"TRUNC 3.7", func(x value.Value) (value.Value, error) { return TRUNC(x, 0) }, 3.7, 3},
 		{"CBRT 27", CBRT, 27, 3},
 	}
 	for _, tc := range cases {
@@ -216,9 +216,9 @@ func TestSafeDivideNumeric(t *testing.T) {
 		t.Fatal(err)
 	}
 	nv, ok := got.(*value.NumericValue)
-	want := ratOf("79228162514264337593543950336/58")
+	want := value.RoundRat(ratOf("79228162514264337593543950336/58"), 38)
 	if !ok || !nv.IsBigNumeric || nv.Cmp(want) != 0 {
-		t.Errorf("SAFE_DIVIDE(BIGNUMERIC) = %#v, want exact %s", got, want.RatString())
+		t.Errorf("SAFE_DIVIDE(BIGNUMERIC) = %#v, want %s", got, want.RatString())
 	}
 	if got, err := SAFE_DIVIDE(&value.NumericValue{Rat: ratOf("1")}, &value.NumericValue{Rat: ratOf("0")}); err != nil || got != nil {
 		t.Errorf("SAFE_DIVIDE(NUMERIC 1, NUMERIC 0) = %v, %v; want NULL", got, err)
@@ -533,7 +533,7 @@ func TestUnaryErrorPaths(t *testing.T) {
 		"LN":          LN,
 		"LOG10":       LOG10,
 		"EXP":         EXP,
-		"TRUNC":       TRUNC,
+		"TRUNC":       func(x value.Value) (value.Value, error) { return TRUNC(x, 0) },
 		"CBRT":        CBRT,
 		"COS":         COS,
 		"SIN":         SIN,

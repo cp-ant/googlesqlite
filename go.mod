@@ -4,7 +4,6 @@ go 1.25.0
 
 require (
 	cloud.google.com/go/storage v1.62.0
-	github.com/DataDog/go-hll v1.0.2
 	github.com/chzyer/readline v1.5.1
 	github.com/dgryski/go-farm v0.0.0-20240924180020-3414d57e47da
 	github.com/dop251/goja v0.0.0-20260311135729-065cd970411c
@@ -20,7 +19,6 @@ require (
 	github.com/mattn/go-isatty v0.0.20
 	github.com/mattn/go-runewidth v0.0.23
 	github.com/ncruces/go-sqlite3 v0.34.0
-	github.com/spaolacci/murmur3 v1.1.0
 	golang.org/x/net v0.56.0
 	golang.org/x/oauth2 v0.36.0
 	golang.org/x/text v0.40.0

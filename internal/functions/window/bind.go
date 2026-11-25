@@ -3,6 +3,7 @@ package window
 import (
 	"fmt"
 
+	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
@@ -156,9 +157,9 @@ func BindWindowStringAgg() func() *WindowAggregator {
 		fn := &WINDOW_STRING_AGG{}
 		return newWindowAggregator(
 			func(args []value.Value, windowOpt *WindowFuncStatus, agg *WindowFuncAggregatedStatus) error {
-				var delim string
+				delim := ","
 				if len(args) > 1 {
-					d, err := args[1].ToString()
+					d, err := helper.Delimiter(args[1])
 					if err != nil {
 						return err
 					}

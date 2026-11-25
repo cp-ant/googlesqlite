@@ -2,6 +2,7 @@ package timestamp
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
@@ -13,7 +14,9 @@ func STRING(t time.Time, zone string) (value.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return value.StringValue(t.In(loc).Format("2006-01-02 15:04:05.999999999+00")), nil
+	t = t.In(loc)
+	offset := strings.TrimSuffix(t.Format("-07:00"), ":00")
+	return value.StringValue(t.Format("2006-01-02 15:04:05") + value.SecondFraction(t) + offset), nil
 }
 
 func BindString(args ...value.Value) (value.Value, error) {
@@ -25,7 +28,15 @@ func BindString(args ...value.Value) (value.Value, error) {
 	}
 	jsonValue, ok := args[0].(value.JsonValue)
 	if ok {
-		return value.StringValue(fmt.Sprint(jsonValue.Interface())), nil
+		s, ok := jsonValue.Interface().(string)
+		if !ok {
+			return nil, fmt.Errorf("STRING: the JSON value is not a string: %s", string(jsonValue))
+		}
+		return value.StringValue(s), nil
+	}
+	switch v := args[0].(type) {
+	case value.DateValue, value.DatetimeValue, value.TimeValue:
+		return value.StringValue(v.Format('t')), nil
 	}
 	t, err := args[0].ToTime()
 	if err != nil {

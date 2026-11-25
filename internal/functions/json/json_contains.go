@@ -19,11 +19,11 @@ func JSON_CONTAINS(args ...value.Value) (value.Value, error) {
 	if args[0] == nil || args[1] == nil {
 		return nil, nil
 	}
-	targetBody, err := args[0].ToJSON()
+	targetBody, err := value.JSONText(args[0], value.JSONEncoding{Canonical: true})
 	if err != nil {
 		return nil, err
 	}
-	candidateBody, err := args[1].ToJSON()
+	candidateBody, err := value.JSONText(args[1], value.JSONEncoding{Canonical: true})
 	if err != nil {
 		return nil, err
 	}

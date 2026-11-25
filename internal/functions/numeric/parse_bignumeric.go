@@ -1,19 +1,12 @@
 package numeric
 
 import (
-	"fmt"
-	"math/big"
-
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
 func PARSE_BIGNUMERIC(numeric string) (value.Value, error) {
-	r := new(big.Rat)
-	if _, ok := r.SetString(numeric); !ok {
-		return nil, fmt.Errorf("unexpected numeric literal: %s", numeric)
-	}
-	return &value.NumericValue{Rat: r, IsBigNumeric: true}, nil
+	return parse(numeric, true)
 }
 
 var BindParseBigNumeric = helper.Scalar1(func(a value.Value) (value.Value, error) {

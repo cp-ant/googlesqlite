@@ -147,7 +147,7 @@ func valueFromGoogleSQLValue(v googlesql.Value) (value.Value, error) {
 	case googlesql.TypeKindTypeEnum:
 		return stringValueFromLiteral(m1(v.GetSQLLiteral()))
 	case googlesql.TypeKindTypeBytes:
-		return bytesValueFromLiteral(m1(v.GetSQLLiteral())), nil
+		return value.BytesValue(m1(v.BytesValue())), nil
 	case googlesql.TypeKindTypeDate:
 		return dateValueFromLiteral(m1(v.ToInt64())), nil
 	case googlesql.TypeKindTypeDatetime:
@@ -253,15 +253,6 @@ func stringValueFromLiteral(lit string) (value.StringValue, error) {
 		return "", fmt.Errorf("failed to unquote from string literal: %w", err)
 	}
 	return value.StringValue(v), nil
-}
-
-func bytesValueFromLiteral(lit string) value.BytesValue {
-	// use a workaround because ToBytes doesn't work with certain values.
-	unquoted, err := strconv.Unquote(lit[1:])
-	if err != nil {
-		return value.BytesValue(lit)
-	}
-	return value.BytesValue(unquoted)
 }
 
 func dateValueFromLiteral(days int64) value.DateValue {
@@ -472,44 +463,13 @@ func CastValue(t googlesql.Googlesql_TypeNode, v value.Value) (value.Value, erro
 	// Googlesql_TypeNode carries Kind directly, no upcast needed.
 	switch m1(t.Kind()) {
 	case googlesql.TypeKindTypeInt32, googlesql.TypeKindTypeInt64, googlesql.TypeKindTypeUint32, googlesql.TypeKindTypeUint64:
-		if s, ok := v.(value.StringValue); ok {
-			v = value.StringValue(strings.TrimSpace(string(s)))
-			if v == value.StringValue("") {
-				return nil, fmt.Errorf("invalid INT64 value: %q", string(s))
-			}
-		}
-		i64, err := v.ToInt64()
-		if err != nil {
-			return nil, err
-		}
-		return value.IntValue(i64), nil
+		return castToInt64(v)
 	case googlesql.TypeKindTypeBool:
-		b, err := v.ToBool()
-		if err != nil {
-			return nil, err
-		}
-		return value.BoolValue(b), nil
+		return castToBool(v)
 	case googlesql.TypeKindTypeFloat, googlesql.TypeKindTypeDouble:
-		if s, ok := v.(value.StringValue); ok {
-			v = value.StringValue(strings.TrimSpace(string(s)))
-			if v == value.StringValue("") {
-				return nil, fmt.Errorf("invalid FLOAT64 value: %q", string(s))
-			}
-		}
-		f64, err := v.ToFloat64()
-		if err != nil {
-			return nil, err
-		}
-		return value.FloatValue(f64), nil
+		return castToFloat64(v)
 	case googlesql.TypeKindTypeString, googlesql.TypeKindTypeEnum:
-		if ts, ok := v.(value.TimestampValue); ok {
-			return value.StringValue(ts.CanonicalString()), nil
-		}
-		s, err := v.ToString()
-		if err != nil {
-			return nil, err
-		}
-		return value.StringValue(s), nil
+		return castToString(v)
 	case googlesql.TypeKindTypeBytes:
 		b, err := v.ToBytes()
 		if err != nil {
@@ -517,25 +477,25 @@ func CastValue(t googlesql.Googlesql_TypeNode, v value.Value) (value.Value, erro
 		}
 		return value.BytesValue(b), nil
 	case googlesql.TypeKindTypeDate:
-		t, err := v.ToTime()
+		t, err := castToTime(v, value.ParseDateText)
 		if err != nil {
 			return nil, err
 		}
 		return value.DateValue(t), nil
 	case googlesql.TypeKindTypeDatetime:
-		t, err := v.ToTime()
+		t, err := castToTime(v, value.ParseDatetimeText)
 		if err != nil {
 			return nil, err
 		}
 		return value.DatetimeValue(t), nil
 	case googlesql.TypeKindTypeTime:
-		t, err := v.ToTime()
+		t, err := castToTime(v, parseTimeOfDay)
 		if err != nil {
 			return nil, err
 		}
 		return value.TimeValue(t), nil
 	case googlesql.TypeKindTypeTimestamp:
-		t, err := v.ToTime()
+		t, err := castToTime(v, parseTimestampInUTC)
 		if err != nil {
 			return nil, err
 		}
@@ -653,17 +613,9 @@ func CastValue(t googlesql.Googlesql_TypeNode, v value.Value) (value.Value, erro
 		}
 		return s, nil
 	case googlesql.TypeKindTypeNumeric:
-		r, err := v.ToRat()
-		if err != nil {
-			return nil, err
-		}
-		return &value.NumericValue{Rat: r}, nil
+		return castToNumeric(v, false)
 	case googlesql.TypeKindTypeBignumeric:
-		r, err := v.ToRat()
-		if err != nil {
-			return nil, err
-		}
-		return &value.NumericValue{Rat: r, IsBigNumeric: true}, nil
+		return castToNumeric(v, true)
 	case googlesql.TypeKindTypeJson:
 		j, err := v.ToJSON()
 		if err != nil {

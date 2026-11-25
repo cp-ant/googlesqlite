@@ -13,16 +13,7 @@ type DatetimeValue time.Time
 func (d DatetimeValue) Add(v Value) (Value, error) {
 	src := time.Time(d)
 	if vv, ok := v.(*IntervalValue); ok {
-		return DatetimeValue(time.Date(
-			src.Year()+int(vv.Years),
-			time.Month(int(src.Month())+int(vv.Months)),
-			src.Day()+int(vv.Days),
-			src.Hour()+int(vv.Hours),
-			src.Minute()+int(vv.Minutes),
-			src.Second()+int(vv.Seconds),
-			src.Nanosecond()+int(vv.SubSecondNanos),
-			src.Location(),
-		)), nil
+		return DatetimeValue(vv.addTo(src, 1)), nil
 	}
 	return nil, fmt.Errorf("failed to use add operator for datetime and %T type", v)
 }
@@ -30,16 +21,7 @@ func (d DatetimeValue) Add(v Value) (Value, error) {
 func (d DatetimeValue) Sub(v Value) (Value, error) {
 	src := time.Time(d)
 	if vv, ok := v.(*IntervalValue); ok {
-		return DatetimeValue(time.Date(
-			src.Year()-int(vv.Years),
-			time.Month(int(src.Month())-int(vv.Months)),
-			src.Day()-int(vv.Days),
-			src.Hour()-int(vv.Hours),
-			src.Minute()-int(vv.Minutes),
-			src.Second()-int(vv.Seconds),
-			src.Nanosecond()-int(vv.SubSecondNanos),
-			src.Location(),
-		)), nil
+		return DatetimeValue(vv.addTo(src, -1)), nil
 	}
 	dst, err := v.ToTime()
 	if err != nil {
@@ -142,11 +124,8 @@ func (d DatetimeValue) ToRat() (*big.Rat, error) {
 }
 
 func (d DatetimeValue) Format(verb rune) string {
-	formatted := time.Time(d).Format(datetimeFormat)
-	switch verb {
-	case 't':
-		return formatted
-	case 'T':
+	formatted := time.Time(d).Format("2006-01-02 15:04:05") + SecondFraction(time.Time(d))
+	if verb == 'T' {
 		return fmt.Sprintf(`DATETIME %q`, formatted)
 	}
 	return formatted

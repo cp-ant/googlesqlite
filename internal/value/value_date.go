@@ -10,33 +10,11 @@ import (
 
 type DateValue time.Time
 
-func (d DateValue) AddDateWithInterval(v int, interval string) (Value, error) {
-	switch interval {
-	case "WEEK":
-		return DateValue(time.Time(d).AddDate(0, 0, v*7)), nil
-	case "MONTH":
-		return DateValue(time.Time(d).AddDate(0, v, 0)), nil
-	case "YEAR":
-		return DateValue(time.Time(d).AddDate(v, 0, 0)), nil
-	default:
-		return DateValue(time.Time(d).AddDate(0, 0, v)), nil
-	}
-}
-
 func (d DateValue) Add(v Value) (Value, error) {
 	src := time.Time(d)
 	switch vv := v.(type) {
 	case *IntervalValue:
-		return DatetimeValue(time.Date(
-			src.Year()+int(vv.Years),
-			time.Month(int(src.Month())+int(vv.Months)),
-			src.Day()+int(vv.Days),
-			src.Hour()+int(vv.Hours),
-			src.Minute()+int(vv.Minutes),
-			src.Second()+int(vv.Seconds),
-			src.Nanosecond()+int(vv.SubSecondNanos),
-			src.Location(),
-		)), nil
+		return DatetimeValue(vv.addTo(src, 1)), nil
 	case IntValue:
 		return DateValue(time.Time(d).AddDate(0, 0, int(vv))), nil
 	}
@@ -47,16 +25,7 @@ func (d DateValue) Sub(v Value) (Value, error) {
 	src := time.Time(d)
 	switch vv := v.(type) {
 	case *IntervalValue:
-		return DatetimeValue(time.Date(
-			src.Year()-int(vv.Years),
-			time.Month(int(src.Month())-int(vv.Months)),
-			src.Day()-int(vv.Days),
-			src.Hour()-int(vv.Hours),
-			src.Minute()-int(vv.Minutes),
-			src.Second()-int(vv.Seconds),
-			src.Nanosecond()-int(vv.SubSecondNanos),
-			src.Location(),
-		)), nil
+		return DatetimeValue(vv.addTo(src, -1)), nil
 	case IntValue:
 		return DateValue(time.Time(d).AddDate(0, 0, -int(vv))), nil
 	}

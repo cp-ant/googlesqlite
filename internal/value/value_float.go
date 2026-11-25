@@ -11,12 +11,21 @@ import (
 
 type FloatValue float64
 
+// finiteResult returns the result of an operation, which is an error if only
+// the result is out of range.
+func finiteResult(x, y, result float64) (Value, error) {
+	if math.IsInf(result, 0) && !math.IsInf(x, 0) && !math.IsInf(y, 0) {
+		return nil, fmt.Errorf("%w: floating point overflow of %v and %v", ErrOutOfRange, x, y)
+	}
+	return FloatValue(result), nil
+}
+
 func (fv FloatValue) Add(v Value) (Value, error) {
 	v2, err := v.ToFloat64()
 	if err != nil {
 		return nil, err
 	}
-	return FloatValue(float64(fv) + v2), nil
+	return finiteResult(float64(fv), v2, float64(fv)+v2)
 }
 
 func (fv FloatValue) Sub(v Value) (Value, error) {
@@ -24,7 +33,7 @@ func (fv FloatValue) Sub(v Value) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return FloatValue(float64(fv) - v2), nil
+	return finiteResult(float64(fv), v2, float64(fv)-v2)
 }
 
 func (fv FloatValue) Mul(v Value) (Value, error) {
@@ -32,7 +41,7 @@ func (fv FloatValue) Mul(v Value) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return FloatValue(float64(fv) * v2), nil
+	return finiteResult(float64(fv), v2, float64(fv)*v2)
 }
 
 func (fv FloatValue) Div(v Value) (Value, error) {
@@ -43,7 +52,7 @@ func (fv FloatValue) Div(v Value) (Value, error) {
 	if v2 == 0 {
 		return nil, fmt.Errorf("zero divided error ( %f / 0 )", fv)
 	}
-	return FloatValue(float64(fv) / v2), nil
+	return finiteResult(float64(fv), v2, float64(fv)/v2)
 }
 
 func (fv FloatValue) EQ(v Value) (bool, error) {
@@ -154,8 +163,10 @@ func (fv FloatValue) ToTime() (time.Time, error) {
 }
 
 func (fv FloatValue) ToRat() (*big.Rat, error) {
-	r := new(big.Rat)
-	r.SetFloat64(float64(fv))
+	r := new(big.Rat).SetFloat64(float64(fv))
+	if r == nil {
+		return nil, fmt.Errorf("illegal conversion of a non-finite floating point number: %s", formatFloat(float64(fv)))
+	}
 	return r, nil
 }
 

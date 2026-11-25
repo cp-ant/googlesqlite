@@ -7,9 +7,5 @@ import (
 )
 
 func ASIN(x value.Value) (value.Value, error) {
-	xv, err := x.ToFloat64()
-	if err != nil {
-		return nil, err
-	}
-	return value.FloatValue(math.Asin(xv)), nil
+	return floatFunction("ASIN", x, math.Asin)
 }

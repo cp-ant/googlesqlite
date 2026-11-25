@@ -11,7 +11,7 @@ func JSON_QUERY_ARRAY(input value.Value, path string) (value.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, found, err := queryJSONText("JSON_QUERY_ARRAY", doc, path, false)
+	text, found, err := extractPath(doc, path, false)
 	if err != nil || !found {
 		return nil, err
 	}

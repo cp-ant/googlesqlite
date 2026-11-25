@@ -10,6 +10,9 @@ import (
 )
 
 func REPEAT(originalValue value.Value, repetitions int64) (value.Value, error) {
+	if repetitions < 0 {
+		return nil, fmt.Errorf("REPEAT: repetitions must be 0 or greater: %d", repetitions)
+	}
 	reps, err := helper.SafeInt(repetitions)
 	if err != nil {
 		return nil, err

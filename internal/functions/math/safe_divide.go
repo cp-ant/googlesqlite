@@ -1,6 +1,8 @@
 package math
 
 import (
+	"math/big"
+
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
@@ -17,10 +19,7 @@ func SAFE_DIVIDE(x, y value.Value) (value.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		q := new(value.NumericValue)
-		q.Rat = xr.Quo(xr, yr)
-		q.IsBigNumeric = isBigNumeric(x) || isBigNumeric(y)
-		return q, nil
+		return value.NewNumeric(new(big.Rat).Quo(xr, yr), isBigNumeric(x) || isBigNumeric(y)), nil
 	}
 	xv, err := x.ToFloat64()
 	if err != nil {

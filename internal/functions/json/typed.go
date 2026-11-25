@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"math"
 
-	gjson "github.com/goccy/go-json"
-
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
@@ -158,11 +156,12 @@ func arrayFromJsonValue(v value.Value) ([]any, bool) {
 	if body == "" || body == "null" {
 		return nil, false
 	}
-	var arr []any
-	if err := gjson.Unmarshal([]byte(body), &arr); err != nil {
+	decoded, err := decodeJSON(body)
+	if err != nil {
 		return nil, false
 	}
-	return arr, true
+	arr, ok := decoded.([]any)
+	return arr, ok
 }
 
 // strictArray runs `conv` on each element of the JSON array. If

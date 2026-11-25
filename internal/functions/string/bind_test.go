@@ -203,14 +203,17 @@ func TestCHR(t *testing.T) {
 	if s, _ := got.ToString(); s != "A" {
 		t.Fatalf("CHR(65): got %q, want \"A\"", s)
 	}
-	// CHR(0) -> '' per the BQ docs (the null code point produces an
-	// empty STRING).
 	got, err = strfn.BindChr(value.IntValue(0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, _ := got.ToString(); s != "" {
-		t.Fatalf("CHR(0): got %q, want \"\"", s)
+	if s, _ := got.ToString(); s != "\x00" {
+		t.Fatalf("CHR(0): got %q", s)
+	}
+	for _, invalid := range []int64{-1, 0xD800, 0x110000} {
+		if _, err := strfn.BindChr(value.IntValue(invalid)); err == nil {
+			t.Fatalf("CHR(%d) should fail", invalid)
+		}
 	}
 }
 
@@ -822,11 +825,9 @@ func TestCodePoints(t *testing.T) {
 	if len(arr.Values) != 2 {
 		t.Errorf("TO_CODE_POINTS BYTES len")
 	}
-	// TO_CODE_POINTS NULL -> empty array.
 	got, _ = strfn.BindToCodePoints(nil)
-	arr, _ = got.ToArray()
-	if len(arr.Values) != 0 {
-		t.Errorf("TO_CODE_POINTS NULL -> empty array")
+	if got != nil {
+		t.Errorf("TO_CODE_POINTS NULL: got %v", got)
 	}
 	// CODE_POINTS_TO_STRING NULL element propagates NULL.
 	got, _ = strfn.BindCodePointsToString(&value.ArrayValue{Values: []value.Value{value.IntValue(97), nil}})
@@ -1089,10 +1090,6 @@ func TestFormat_ValidationErrors(t *testing.T) {
 	// Wrong type for %d (string instead of int).
 	if _, err := strfn.BindFormat(value.StringValue("%d"), value.StringValue("x")); err == nil {
 		t.Errorf("FORMAT %%d with string should fail")
-	}
-	// %o with negative.
-	if _, err := strfn.BindFormat(value.StringValue("%o"), value.IntValue(-1)); err == nil {
-		t.Errorf("FORMAT %%o negative should fail")
 	}
 }
 

@@ -8,20 +8,28 @@ import (
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
+// ARRAY_TO_STRING joins STRING or BYTES elements. Without a text for NULL
+// elements it leaves them out.
 func ARRAY_TO_STRING(arr *value.ArrayValue, delim string, nullText ...string) (value.Value, error) {
 	var elems []string
+	isBytes := false
 	for _, v := range arr.Values {
-		if v == nil {
-			if len(nullText) == 0 {
-				continue
-			} else {
-				elems = append(elems, nullText[0])
-			}
-		} else {
+		if b, ok := v.(value.BytesValue); ok {
+			isBytes = true
+			elems = append(elems, string(b))
+			continue
+		}
+		if v != nil {
 			elems = append(elems, v.Format('t'))
+		} else if len(nullText) > 0 {
+			elems = append(elems, nullText[0])
 		}
 	}
-	return value.StringValue(strings.Join(elems, delim)), nil
+	joined := strings.Join(elems, delim)
+	if isBytes {
+		return value.BytesValue(joined), nil
+	}
+	return value.StringValue(joined), nil
 }
 
 func BindArrayToString(args ...value.Value) (value.Value, error) {
@@ -35,16 +43,13 @@ func BindArrayToString(args ...value.Value) (value.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	delim, err := args[1].ToString()
-	if err != nil {
-		return nil, err
-	}
-	if len(args) == 3 {
-		nullText, err := args[2].ToString()
+	texts := make([]string, 0, 2)
+	for _, arg := range args[1:] {
+		text, err := helper.Delimiter(arg)
 		if err != nil {
 			return nil, err
 		}
-		return ARRAY_TO_STRING(arr, delim, nullText)
+		texts = append(texts, text)
 	}
-	return ARRAY_TO_STRING(arr, delim)
+	return ARRAY_TO_STRING(arr, texts[0], texts[1:]...)
 }

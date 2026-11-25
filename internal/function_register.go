@@ -76,6 +76,8 @@ func RegisterFunctions(conn *sqlite3.Conn) error {
 		windowFuncMap["last_value"] = append(windowFuncMap["last_value"], &nameAndFunc{Name: "googlesqlite_window_last_value_ignore_nulls", Func: window.NewLastValueIgnoreNullsWindowNative()})
 		windowFuncMap["nth_value"] = append(windowFuncMap["nth_value"], &nameAndFunc{Name: "googlesqlite_window_nth_value_ignore_nulls", Func: window.NewNthValueIgnoreNullsWindowNative()})
 		windowFuncMap["min"] = append(windowFuncMap["min"], &nameAndFunc{Name: "googlesqlite_window_min_ordered", Func: window.NewMinOrderedWindowNative()})
+		windowFuncMap["sum"] = append(windowFuncMap["sum"], &nameAndFunc{Name: "googlesqlite_window_sum_numeric", Func: window.NewSumNumericWindowNative()})
+		windowFuncMap["avg"] = append(windowFuncMap["avg"], &nameAndFunc{Name: "googlesqlite_window_avg_numeric", Func: window.NewAvgNumericWindowNative()})
 		windowFuncMap["max"] = append(windowFuncMap["max"], &nameAndFunc{Name: "googlesqlite_window_max_ordered", Func: window.NewMaxOrderedWindowNative()})
 		windowFuncMap["corr"] = []*nameAndFunc{
 			{Name: "googlesqlite_window_corr", Func: window.NewCorrWindowNative()},
@@ -147,7 +149,7 @@ func RegisterFunctions(conn *sqlite3.Conn) error {
 	deterministic := sqlitex.FunctionFlags{Deterministic: true}
 
 	if err := sqlitex.RegisterFunc(conn, "googlesqlite_decode_array", func(v any) (string, error) {
-		decoded, err := DecodeValue(v)
+		decoded, err := value.DecodeShared(v)
 		if err != nil {
 			return "", err
 		}
@@ -193,8 +195,11 @@ func RegisterFunctions(conn *sqlite3.Conn) error {
 		if err != nil {
 			return "", err
 		}
-		if decoded == nil {
+		switch decoded := decoded.(type) {
+		case nil:
 			return nil, nil
+		case *value.StructValue, *value.ArrayValue:
+			return EncodeValue(decoded)
 		}
 		return decoded.Interface(), nil
 	}, deterministic); err != nil {
@@ -253,10 +258,14 @@ func RegisterFunctions(conn *sqlite3.Conn) error {
 }
 
 func setupNormalFuncMap(info *funcInfo) {
+	convertArgs := value.ConvertArgs
+	if info.ReadsOnly {
+		convertArgs = value.ConvertSharedArgs
+	}
 	normalFuncMap[info.Name] = append(normalFuncMap[info.Name], &nameAndFunc{
 		Name: fmt.Sprintf("googlesqlite_%s", info.Name),
 		Func: func(args ...any) (any, error) {
-			values, err := value.ConvertArgs(args...)
+			values, err := convertArgs(args...)
 			if err != nil {
 				return nil, err
 			}
@@ -270,7 +279,7 @@ func setupNormalFuncMap(info *funcInfo) {
 	}, &nameAndFunc{
 		Name: fmt.Sprintf("googlesqlite_safe_%s", info.Name),
 		Func: func(args ...any) (any, error) {
-			values, err := value.ConvertArgs(args...)
+			values, err := convertArgs(args...)
 			if err != nil {
 				return nil, err
 			}
@@ -281,7 +290,11 @@ func setupNormalFuncMap(info *funcInfo) {
 				// https://github.com/google/googlesql/blob/master/docs/resolved_ast.md#resolvedfunctioncallbase
 				return nil, nil
 			}
-			return EncodeValue(ret)
+			encoded, err := EncodeValue(ret)
+			if err != nil {
+				return nil, nil
+			}
+			return encoded, nil
 		},
 		NonDeterministic: info.NonDeterministic,
 	})

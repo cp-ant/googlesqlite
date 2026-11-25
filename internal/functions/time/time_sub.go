@@ -11,15 +11,15 @@ import (
 func TIME_SUB(t time.Time, v int64, part string) (value.Value, error) {
 	switch part {
 	case "MICROSECOND":
-		return value.TimeValue(t.Add(-time.Duration(v) * time.Microsecond)), nil
+		return addDuration(t, -v, time.Microsecond)
 	case "MILLISECOND":
-		return value.TimeValue(t.Add(-time.Duration(v) * time.Millisecond)), nil
+		return addDuration(t, -v, time.Millisecond)
 	case "SECOND":
-		return value.TimeValue(t.Add(-time.Duration(v) * time.Second)), nil
+		return addDuration(t, -v, time.Second)
 	case "MINUTE":
-		return value.TimeValue(t.Add(-time.Duration(v) * time.Minute)), nil
+		return addDuration(t, -v, time.Minute)
 	case "HOUR":
-		return value.TimeValue(t.Add(-time.Duration(v) * time.Hour)), nil
+		return addDuration(t, -v, time.Hour)
 	}
 	return nil, fmt.Errorf("TIME_SUB: unexpected part value %s", part)
 }

@@ -14,7 +14,7 @@ func BindHllCountInit() func() *helper.Aggregator {
 		fn := &HLL_COUNT_INIT{}
 		return helper.NewAggregator(
 			func(args []value.Value, opt *helper.Option) error {
-				precision := int64(15)
+				precision := int64(DefaultPrecision)
 				if len(args) == 2 {
 					if args[1] == nil {
 						return nil
@@ -25,7 +25,7 @@ func BindHllCountInit() func() *helper.Aggregator {
 					}
 					precision = v
 				}
-				return fn.Step(args[0], precision, opt)
+				return fn.Step(args[0], precision)
 			},
 			func() (value.Value, error) {
 				return fn.Done()
@@ -46,7 +46,7 @@ func BindHllCountMerge() func() *helper.Aggregator {
 				if err != nil {
 					return err
 				}
-				return fn.Step(b, opt)
+				return fn.Step(b)
 			},
 			func() (value.Value, error) {
 				return fn.Done()
@@ -67,7 +67,7 @@ func BindHllCountMergePartial() func() *helper.Aggregator {
 				if err != nil {
 					return err
 				}
-				return fn.Step(b, opt)
+				return fn.Step(b)
 			},
 			func() (value.Value, error) {
 				return fn.Done()
@@ -78,7 +78,7 @@ func BindHllCountMergePartial() func() *helper.Aggregator {
 
 func BindHllCountExtract(args ...value.Value) (value.Value, error) {
 	if args[0] == nil {
-		return nil, nil
+		return value.IntValue(0), nil
 	}
 	b, err := args[0].ToBytes()
 	if err != nil {

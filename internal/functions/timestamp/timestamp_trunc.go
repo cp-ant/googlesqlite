@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/goccy/googlesqlite/internal/functions/date"
+	"github.com/goccy/googlesqlite/internal/functions/datetime"
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
@@ -15,75 +16,27 @@ func TIMESTAMP_TRUNC(t time.Time, part, zone string) (value.Value, error) {
 		return nil, err
 	}
 	t = t.In(loc)
-
 	switch part {
-	case "MICROSECOND":
-		return value.TimestampValue(t), nil
-	case "MILLISECOND":
-		nsec := (t.Nanosecond() / int(time.Millisecond)) * int(time.Millisecond)
-		return value.TimestampValue(time.Date(
-			t.Year(),
-			t.Month(),
-			t.Day(),
-			t.Hour(),
-			t.Minute(),
-			t.Second(),
-			nsec,
-			loc,
-		)), nil
-	case "SECOND":
-		return value.TimestampValue(time.Date(
-			t.Year(),
-			t.Month(),
-			t.Day(),
-			t.Hour(),
-			t.Minute(),
-			t.Second(),
-			0,
-			loc,
-		)), nil
+	case "MICROSECOND", "MILLISECOND", "SECOND":
+		return value.TimestampValue(helper.TruncateTime(t, helper.TimeUnits[part]).In(loc)), nil
 	case "MINUTE":
-		return value.TimestampValue(time.Date(
-			t.Year(),
-			t.Month(),
-			t.Day(),
-			t.Hour(),
-			t.Minute(),
-			0,
-			0,
-			loc,
-		)), nil
+		return value.TimestampValue(t.Add(-sinceMinute(t))), nil
 	case "HOUR":
-		return value.TimestampValue(time.Date(
-			t.Year(),
-			t.Month(),
-			t.Day(),
-			t.Hour(),
-			0,
-			0,
-			0,
-			loc,
-		)), nil
-	default:
-		date, err := date.DATE_TRUNC(t, part)
-		if err != nil {
-			return nil, fmt.Errorf("TIMESTAMP_TRUNC: %w", err)
-		}
-		dateTime, err := date.ToTime()
-		if err != nil {
-			return nil, fmt.Errorf("TIMESTAMP_TRUNC: %w", err)
-		}
-		return value.TimestampValue(time.Date(
-			dateTime.Year(),
-			dateTime.Month(),
-			dateTime.Day(),
-			0,
-			0,
-			0,
-			0,
-			loc,
-		)), nil
+		return value.TimestampValue(t.Add(-sinceMinute(t) - time.Duration(t.Minute())*time.Minute)), nil
 	}
+	date, err := date.DATE_TRUNC(t, part)
+	if err != nil {
+		return nil, fmt.Errorf("TIMESTAMP_TRUNC: %w", err)
+	}
+	start, err := date.ToTime()
+	if err != nil {
+		return nil, fmt.Errorf("TIMESTAMP_TRUNC: %w", err)
+	}
+	return value.TimestampValue(value.CivilTimeIn(start, loc)), nil
+}
+
+func sinceMinute(t time.Time) time.Duration {
+	return time.Duration(t.Second())*time.Second + time.Duration(t.Nanosecond())
 }
 
 func BindTimestampTrunc(args ...value.Value) (value.Value, error) {
@@ -108,6 +61,9 @@ func BindTimestampTrunc(args ...value.Value) (value.Value, error) {
 			return nil, err
 		}
 		zone = z
+	}
+	if _, ok := args[0].(value.DatetimeValue); ok {
+		return datetime.DATETIME_TRUNC(t, part)
 	}
 	return TIMESTAMP_TRUNC(t, part, zone)
 }

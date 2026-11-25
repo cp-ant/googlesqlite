@@ -7,9 +7,5 @@ import (
 )
 
 func ACOS(x value.Value) (value.Value, error) {
-	xv, err := x.ToFloat64()
-	if err != nil {
-		return nil, err
-	}
-	return value.FloatValue(math.Acos(xv)), nil
+	return floatFunction("ACOS", x, math.Acos)
 }

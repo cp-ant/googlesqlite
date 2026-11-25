@@ -3,7 +3,7 @@ package value
 import "math"
 
 func haversineDistance(lat1, lon1, lat2, lon2 float64) float64 {
-	const earthRadiusMeters = 6371000.0
+	const earthRadiusMeters = 6371010.0
 
 	lat1Rad := degToRad(lat1)
 	lon1Rad := degToRad(lon1)

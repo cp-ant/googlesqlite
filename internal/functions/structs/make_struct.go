@@ -34,3 +34,22 @@ func BindMakeStruct(args ...value.Value) (value.Value, error) {
 	}
 	return MAKE_STRUCT(args...)
 }
+
+// BindConcatStructs joins the fields of several structs into one. The
+// formatter spreads a MAKE_STRUCT with more arguments than SQLite allows over
+// several calls and puts them back together with it.
+func BindConcatStructs(args ...value.Value) (value.Value, error) {
+	ret := &value.StructValue{M: map[string]value.Value{}}
+	for _, arg := range args {
+		s, err := arg.ToStruct()
+		if err != nil {
+			return nil, err
+		}
+		ret.Keys = append(ret.Keys, s.Keys...)
+		ret.Values = append(ret.Values, s.Values...)
+		for i, key := range s.Keys {
+			ret.M[key] = s.Values[i]
+		}
+	}
+	return ret, nil
+}

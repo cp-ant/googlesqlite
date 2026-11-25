@@ -24,7 +24,7 @@ func JSON_PATH_EXISTS(args ...value.Value) (value.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, found, err := queryJSONText("JSON_PATH_EXISTS", body, path, false)
+	text, found, err := extractPath(body, path, false)
 	if err != nil {
 		return value.BoolValue(false), nil
 	}

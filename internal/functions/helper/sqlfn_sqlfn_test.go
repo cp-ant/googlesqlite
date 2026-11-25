@@ -506,7 +506,7 @@ func TestAddYear(t *testing.T) {
 	}
 }
 
-func TestWeekPartToOffsetAndQuarterStartMonths(t *testing.T) {
+func TestWeekPartToOffset(t *testing.T) {
 	t.Parallel()
 
 	if helper.WeekPartToOffset["WEEK"] != 0 {
@@ -514,9 +514,6 @@ func TestWeekPartToOffsetAndQuarterStartMonths(t *testing.T) {
 	}
 	if helper.WeekPartToOffset["WEEK_SATURDAY"] != 6 {
 		t.Errorf("WEEK_SATURDAY offset must be 6")
-	}
-	if len(helper.QuarterStartMonths) != 4 {
-		t.Errorf("expected 4 quarter months, got %d", len(helper.QuarterStartMonths))
 	}
 }
 

@@ -375,9 +375,6 @@ type WINDOW_STRING_AGG struct {
 
 func (f *WINDOW_STRING_AGG) Step(v value.Value, delim string, opt *WindowFuncStatus, agg *WindowFuncAggregatedStatus) error {
 	f.once.Do(func() {
-		if delim == "" {
-			delim = ","
-		}
 		f.delim = delim
 	})
 	return agg.Step(v, opt)

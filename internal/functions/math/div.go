@@ -2,6 +2,7 @@ package math
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 
 	"github.com/goccy/googlesqlite/internal/value"
@@ -12,6 +13,9 @@ func DIV(x, y value.Value) (value.Value, error) {
 		if yi, ok := y.(value.IntValue); ok {
 			if yi == 0 {
 				return nil, fmt.Errorf("DIV: division by zero")
+			}
+			if xi == math.MinInt64 && yi == -1 {
+				return nil, fmt.Errorf("DIV: integer overflow")
 			}
 			return value.IntValue(int64(xi) / int64(yi)), nil
 		}

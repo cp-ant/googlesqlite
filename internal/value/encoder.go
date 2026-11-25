@@ -30,10 +30,56 @@ func EncodeValue(v Value) (any, error) {
 		}
 	case BoolValue:
 		return v.ToBool()
+	case StringValue:
+		if isPlainText(string(vv)) {
+			return encodePlainString(string(vv)), nil
+		}
 	case *SafeValue:
 		return EncodeValue(vv.Value)
 	}
 	return encodeLayout(v)
+}
+
+// stringEnvelope starts the envelope of a STRING. Its length is a multiple of
+// three, so that it is also the start of the envelope's base64 form.
+const stringEnvelope = `{"header":"string","body":"`
+
+var encodedStringEnvelope = base64.StdEncoding.EncodeToString([]byte(stringEnvelope))
+
+// encodePlainString writes the envelope of a text that JSON does not escape.
+func encodePlainString(s string) string {
+	buf := make([]byte, 0, len(stringEnvelope)+len(s)+2)
+	buf = append(buf, stringEnvelope...)
+	buf = append(buf, s...)
+	buf = append(buf, `"}`...)
+	return base64.StdEncoding.EncodeToString(buf)
+}
+
+func isPlainText(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c < 0x20, c >= 0x7f, c == '"', c == '\\', c == '<', c == '>', c == '&':
+			return false
+		}
+	}
+	return true
+}
+
+// decodePlainString reads an envelope that encodePlainString may have written.
+func decodePlainString(s string) (StringValue, bool) {
+	rest, ok := strings.CutPrefix(s, encodedStringEnvelope)
+	if !ok {
+		return "", false
+	}
+	raw, err := base64.StdEncoding.DecodeString(rest)
+	if err != nil {
+		return "", false
+	}
+	body, ok := strings.CutSuffix(string(raw), `"}`)
+	if !ok || !isPlainText(body) {
+		return "", false
+	}
+	return StringValue(body), true
 }
 
 func encodeLayout(v Value) (any, error) {
@@ -157,6 +203,14 @@ func EncodeElement(v Value) (any, error) {
 	return EncodeValue(v)
 }
 
+// checkYear rejects what the types of a date cannot hold.
+func checkYear(typeName string, t time.Time) error {
+	if year := t.Year(); year < 1 || year > 9999 {
+		return fmt.Errorf("%s value is out of allowed range: from 0001-01-01 to 9999-12-31", typeName)
+	}
+	return nil
+}
+
 func valueLayoutFromValue(v Value) (*ValueLayout, error) {
 	switch vv := v.(type) {
 	case FloatValue:
@@ -192,6 +246,9 @@ func valueLayoutFromValue(v Value) (*ValueLayout, error) {
 			Body:   string(b),
 		}, nil
 	case DateValue:
+		if err := checkYear("DATE", time.Time(vv)); err != nil {
+			return nil, err
+		}
 		body, err := vv.ToString()
 		if err != nil {
 			return nil, err
@@ -201,6 +258,9 @@ func valueLayoutFromValue(v Value) (*ValueLayout, error) {
 			Body:   body,
 		}, nil
 	case DatetimeValue:
+		if err := checkYear("DATETIME", time.Time(vv)); err != nil {
+			return nil, err
+		}
 		body, err := vv.ToString()
 		if err != nil {
 			return nil, err
@@ -219,6 +279,9 @@ func valueLayoutFromValue(v Value) (*ValueLayout, error) {
 			Body:   body,
 		}, nil
 	case TimestampValue:
+		if err := checkYear("TIMESTAMP", time.Time(vv).UTC()); err != nil {
+			return nil, err
+		}
 		return &ValueLayout{
 			Header: TimestampValueType,
 			Body:   fmt.Sprint(time.Time(vv).UnixMicro()),

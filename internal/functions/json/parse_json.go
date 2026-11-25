@@ -2,6 +2,7 @@ package json
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -10,23 +11,78 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goccy/go-json"
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
 func PARSE_JSON(expr, mode string) (value.Value, error) {
-	dec := json.NewDecoder(strings.NewReader(expr))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
+	v, err := decodeJSON(expr)
+	if err != nil {
 		return nil, err
-	}
-	if rest, _ := io.ReadAll(dec.Buffered()); strings.TrimSpace(string(rest)) != "" {
-		return nil, fmt.Errorf("PARSE_JSON: unexpected trailing content")
 	}
 	var buf bytes.Buffer
 	if err := writeCanonicalJSON(&buf, v, mode == "round"); err != nil {
+		return nil, err
+	}
+	return value.JsonValue(buf.String()), nil
+}
+
+// decodeJSON reads the text of a JSON value and keeps its numbers as they are.
+// Of two members of an object with the same key the first one stays.
+func decodeJSON(text string) (any, error) {
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	v, err := decodeJSONValue(dec)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("PARSE_JSON: unexpected trailing content")
+	}
+	return v, nil
+}
+
+func decodeJSONValue(dec *json.Decoder) (any, error) {
+	token, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch token {
+	case json.Delim('{'):
+		object := map[string]any{}
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			member, err := decodeJSONValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := object[key.(string)]; !ok {
+				object[key.(string)] = member
+			}
+		}
+		_, err := dec.Token()
+		return object, err
+	case json.Delim('['):
+		array := []any{}
+		for dec.More() {
+			element, err := decodeJSONValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			array = append(array, element)
+		}
+		_, err := dec.Token()
+		return array, err
+	}
+	return token, nil
+}
+
+func encodeJSON(v any) (value.Value, error) {
+	var buf bytes.Buffer
+	if err := writeCanonicalJSON(&buf, v, true); err != nil {
 		return nil, err
 	}
 	return value.JsonValue(buf.String()), nil
@@ -45,7 +101,7 @@ func writeCanonicalJSON(buf *bytes.Buffer, v any, round bool) error {
 			if i > 0 {
 				buf.WriteByte(',')
 			}
-			writeJSONString(buf, k)
+			buf.Write(value.AppendJSONString(nil, k))
 			buf.WriteByte(':')
 			if err := writeCanonicalJSON(buf, vv[k], round); err != nil {
 				return err
@@ -70,7 +126,7 @@ func writeCanonicalJSON(buf *bytes.Buffer, v any, round bool) error {
 		}
 		buf.WriteString(s)
 	case string:
-		writeJSONString(buf, vv)
+		buf.Write(value.AppendJSONString(nil, vv))
 	case bool:
 		buf.WriteString(strconv.FormatBool(vv))
 	case nil:
@@ -94,7 +150,7 @@ func canonicalJSONNumber(s string, round bool) (string, error) {
 	if err != nil || math.IsInf(f, 0) {
 		return "", fmt.Errorf("PARSE_JSON: number overflow parsing '%s'", s)
 	}
-	out := formatJSONFloat(f)
+	out := value.FormatJSONFloat(f)
 	if !round {
 		in, ok := new(big.Rat).SetString(s)
 		back, _ := new(big.Rat).SetString(strconv.FormatFloat(f, 'g', -1, 64))
@@ -103,45 +159,6 @@ func canonicalJSONNumber(s string, round bool) (string, error) {
 		}
 	}
 	return out, nil
-}
-
-func formatJSONFloat(f float64) string {
-	e := strconv.FormatFloat(f, 'e', -1, 64)
-	exp, _ := strconv.Atoi(e[strings.LastIndexByte(e, 'e')+1:])
-	if exp < -4 || exp >= 15 {
-		return e
-	}
-	s := strconv.FormatFloat(f, 'f', -1, 64)
-	if !strings.Contains(s, ".") {
-		s += ".0"
-	}
-	return s
-}
-
-func writeJSONString(buf *bytes.Buffer, s string) {
-	buf.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"' || r == '\\':
-			buf.WriteByte('\\')
-			buf.WriteRune(r)
-		case r == '\n':
-			buf.WriteString(`\n`)
-		case r == '\r':
-			buf.WriteString(`\r`)
-		case r == '\t':
-			buf.WriteString(`\t`)
-		case r == '\b':
-			buf.WriteString(`\b`)
-		case r == '\f':
-			buf.WriteString(`\f`)
-		case r < 0x20:
-			fmt.Fprintf(buf, `\u%04x`, r)
-		default:
-			buf.WriteRune(r)
-		}
-	}
-	buf.WriteByte('"')
 }
 
 var BindParseJson = helper.Scalar2(func(a, b value.Value) (value.Value, error) {

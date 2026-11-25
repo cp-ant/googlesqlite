@@ -15,14 +15,11 @@ func CODE_POINTS_TO_STRING(v *value.ArrayValue) (value.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		if i64 == 0 {
-			continue
-		}
-		r, err := helper.SafeInt32(i64)
+		r, err := codePoint(i64)
 		if err != nil {
 			return nil, err
 		}
-		runes = append(runes, rune(r))
+		runes = append(runes, r)
 	}
 	return value.StringValue(string(runes)), nil
 }

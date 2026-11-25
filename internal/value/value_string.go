@@ -144,11 +144,8 @@ func (sv StringValue) ToRat() (*big.Rat, error) {
 }
 
 func (sv StringValue) Format(verb rune) string {
-	switch verb {
-	case 't':
-		return string(sv)
-	case 'T':
-		return strconv.Quote(string(sv))
+	if verb == 'T' {
+		return quoteText(string(sv))
 	}
 	return string(sv)
 }

@@ -10,7 +10,7 @@ func JSON_EXTRACT(input value.Value, path string) (value.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, found, err := queryJSONText("JSON_EXTRACT", doc, path, true)
+	text, found, err := extractPath(doc, path, true)
 	if err != nil || !found {
 		return nil, err
 	}

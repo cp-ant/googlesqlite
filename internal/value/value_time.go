@@ -109,11 +109,8 @@ func (t TimeValue) ToRat() (*big.Rat, error) {
 }
 
 func (t TimeValue) Format(verb rune) string {
-	formatted := time.Time(t).Format("15:04:05.999999")
-	switch verb {
-	case 't':
-		return formatted
-	case 'T':
+	formatted := time.Time(t).Format("15:04:05") + SecondFraction(time.Time(t))
+	if verb == 'T' {
 		return fmt.Sprintf(`TIME %q`, formatted)
 	}
 	return formatted

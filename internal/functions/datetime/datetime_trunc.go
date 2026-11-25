@@ -10,77 +10,18 @@ import (
 )
 
 func DATETIME_TRUNC(t time.Time, part string) (value.Value, error) {
-	switch part {
-	case "MICROSECOND":
-		return value.DatetimeValue(t), nil
-	case "MILLISECOND":
-		sec := time.Duration(t.Second()) - time.Duration(t.Second())/time.Microsecond
-		return value.DatetimeValue(time.Date(
-			t.Year(),
-			t.Month(),
-			t.Day(),
-			t.Hour(),
-			t.Minute(),
-			int(sec),
-			0,
-			t.Location(),
-		)), nil
-	case "SECOND":
-		sec := time.Duration(t.Second()) / time.Second
-		return value.DatetimeValue(time.Date(
-			t.Year(),
-			t.Month(),
-			t.Day(),
-			t.Hour(),
-			t.Minute(),
-			int(sec),
-			0,
-			t.Location(),
-		)), nil
-	case "MINUTE":
-		return value.DatetimeValue(time.Date(
-			t.Year(),
-			t.Month(),
-			t.Day(),
-			t.Hour(),
-			t.Minute(),
-			0,
-			0,
-			t.Location(),
-		)), nil
-	case "HOUR":
-		return value.DatetimeValue(time.Date(
-			t.Year(),
-			t.Month(),
-			t.Day(),
-			t.Hour(),
-			0,
-			0,
-			0,
-			t.Location(),
-		)), nil
-	default:
-		date, err := date.DATE_TRUNC(t, part)
-		if err != nil {
-			return nil, fmt.Errorf("DATETIME_TRUNC: %w", err)
-		}
-		datetime, err := date.ToTime()
-		if err != nil {
-			return nil, fmt.Errorf("DATETIME_TRUNC: %w", err)
-		}
-		return value.DatetimeValue(
-			time.Date(
-				datetime.Year(),
-				datetime.Month(),
-				datetime.Day(),
-				datetime.Hour(),
-				datetime.Minute(),
-				datetime.Second(),
-				datetime.Nanosecond(),
-				datetime.Location(),
-			),
-		), nil
+	if unit, ok := helper.TimeUnits[part]; ok {
+		return value.DatetimeValue(helper.TruncateTime(t, unit)), nil
 	}
+	date, err := date.DATE_TRUNC(t, part)
+	if err != nil {
+		return nil, fmt.Errorf("DATETIME_TRUNC: %w", err)
+	}
+	start, err := date.ToTime()
+	if err != nil {
+		return nil, fmt.Errorf("DATETIME_TRUNC: %w", err)
+	}
+	return value.DatetimeValue(start), nil
 }
 
 var BindDatetimeTrunc = helper.Scalar2(func(a, b value.Value) (value.Value, error) {

@@ -6,22 +6,29 @@ import (
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
+	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
 func NORMALIZE_AND_CASEFOLD(v, mode string) (value.Value, error) {
-	v = strings.ToLower(v)
 	switch mode {
 	case "NFC":
-		return value.StringValue(norm.NFC.String(v)), nil
+		return value.StringValue(normalizeAndCasefold(norm.NFC, v)), nil
 	case "NFD":
-		return value.StringValue(norm.NFD.String(v)), nil
+		return value.StringValue(normalizeAndCasefold(norm.NFD, v)), nil
 	case "NFKC":
-		return value.StringValue(norm.NFKC.String(v)), nil
+		return value.StringValue(normalizeAndCasefold(norm.NFKC, v)), nil
 	case "NFKD":
-		return value.StringValue(norm.NFKD.String(v)), nil
+		return value.StringValue(normalizeAndCasefold(norm.NFKD, v)), nil
 	}
 	return nil, fmt.Errorf("unexpected normalize mode %s", mode)
+}
+
+func normalizeAndCasefold(form norm.Form, s string) string {
+	if isASCII(s) {
+		return strings.ToLower(s)
+	}
+	return form.String(cases.Fold().String(form.String(s)))
 }
 
 var BindNormalizeAndCasefold = helper.ScalarN(func(args ...value.Value) (value.Value, error) {

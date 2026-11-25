@@ -53,9 +53,6 @@ func EXTRACT(v value.Value, part, zone string) (value.Value, error) {
 		case "ISOWEEK":
 			_, week := t.ISOWeek()
 			return value.IntValue(week), nil
-		case "WEEK":
-			_, week := t.AddDate(0, 0, -int(t.Weekday())).ISOWeek()
-			return value.IntValue(week), nil
 		case "DAY":
 			return value.IntValue(t.Day()), nil
 		case "DAYOFYEAR":
@@ -63,17 +60,7 @@ func EXTRACT(v value.Value, part, zone string) (value.Value, error) {
 		case "DAYOFWEEK":
 			return value.IntValue(int(t.Weekday()) + 1), nil
 		case "QUARTER":
-			day := t.YearDay()
-			const quarterDays = 91
-			switch {
-			case day <= quarterDays:
-				return value.IntValue(1), nil
-			case day <= quarterDays*2:
-				return value.IntValue(2), nil
-			case day <= quarterDays*3:
-				return value.IntValue(3), nil
-			}
-			return value.IntValue(4), nil
+			return value.IntValue(helper.Quarter(t)), nil
 		case "HOUR":
 			return value.IntValue(t.Hour()), nil
 		case "MINUTE":
@@ -87,9 +74,12 @@ func EXTRACT(v value.Value, part, zone string) (value.Value, error) {
 		case "DATE":
 			return value.DateValue(t), nil
 		case "DATETIME":
-			return value.DatetimeValue(t), nil
+			return value.DatetimeValue(civilTime(t)), nil
 		case "TIME":
-			return value.TimeValue(t), nil
+			return value.TimeValue(civilTime(t)), nil
+		}
+		if firstWeekday, ok := helper.WeekPartToOffset[part]; ok {
+			return value.IntValue(helper.WeekOfYear(t, time.Weekday(firstWeekday))), nil
 		}
 		return nil, fmt.Errorf("EXTRACT: unexpected part %s for data/datetime/time/timestamp", part)
 	}
@@ -115,17 +105,30 @@ func BindExtract(args ...value.Value) (value.Value, error) {
 	return EXTRACT(args[0], part, zone)
 }
 
-func BindExtractDate(args ...value.Value) (value.Value, error) {
-	if helper.ExistsNull(args) {
-		return nil, nil
-	}
-	zone := "UTC"
-	if len(args) == 2 {
-		timeZone, err := args[1].ToString()
-		if err != nil {
-			return nil, err
-		}
-		zone = timeZone
-	}
-	return EXTRACT(args[0], "DATE", zone)
+// civilTime returns what a clock shows, as a time in UTC.
+func civilTime(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
 }
+
+func bindExtractPart(part string) func(args ...value.Value) (value.Value, error) {
+	return func(args ...value.Value) (value.Value, error) {
+		if helper.ExistsNull(args) {
+			return nil, nil
+		}
+		zone := "UTC"
+		if len(args) == 2 {
+			timeZone, err := args[1].ToString()
+			if err != nil {
+				return nil, err
+			}
+			zone = timeZone
+		}
+		return EXTRACT(args[0], part, zone)
+	}
+}
+
+var (
+	BindExtractDate     = bindExtractPart("DATE")
+	BindExtractDatetime = bindExtractPart("DATETIME")
+	BindExtractTime     = bindExtractPart("TIME")
+)

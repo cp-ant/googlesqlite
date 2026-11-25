@@ -1,12 +1,17 @@
 package array
 
 import (
+	"fmt"
+
 	"github.com/goccy/googlesqlite/internal/value"
 )
 
 func generateArray(start, end, step value.Value) (value.Value, error) {
 	if start == nil || end == nil || step == nil {
 		return nil, nil
+	}
+	if isZero, err := step.EQ(value.IntValue(0)); err != nil || isZero {
+		return nil, fmt.Errorf("GENERATE_ARRAY: step cannot be 0")
 	}
 	isLT, err := start.LTE(end)
 	if err != nil {

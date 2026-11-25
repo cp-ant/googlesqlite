@@ -6,3 +6,63 @@ cases:
     expected:
       rows:
         - ['object']
+  - desc: all JSON nulls are removed
+    sql: |
+      SELECT JSON_STRIP_NULLS(JSON '{"a": null, "b": "c"}') AS json_data
+    expected:
+      rows:
+        - ['{"b":"c"}']
+  - desc: all JSON nulls are removed from a JSON array
+    sql: SELECT JSON_STRIP_NULLS(JSON '[1, null, 2, null]') AS json_data
+    expected:
+      rows:
+        - ['[1,2]']
+  - desc: include_arrays FALSE keeps the nulls of arrays
+    sql: SELECT JSON_STRIP_NULLS(JSON '[1, null, 2, null]', include_arrays=>FALSE) AS json_data
+    expected:
+      rows:
+        - ['[1,null,2,null]']
+  - desc: remove_empty defaults to FALSE
+    sql: SELECT JSON_STRIP_NULLS(JSON '[1, null, 2, null, [null]]') AS json_data
+    expected:
+      rows:
+        - ['[1,2,[]]']
+  - desc: remove_empty removes empty structures
+    sql: SELECT JSON_STRIP_NULLS(JSON '[1, null, 2, null, [null]]', remove_empty=>TRUE) AS json_data
+    expected:
+      rows:
+        - ['[1,2]']
+  - desc: an object with nothing left is a JSON null
+    sql: |
+      SELECT JSON_STRIP_NULLS(JSON '{"a": null}', remove_empty=>TRUE) AS json_data
+    expected:
+      rows:
+        - ['null']
+  - desc: an array with nothing left is a JSON null
+    sql: |
+      SELECT JSON_STRIP_NULLS(JSON '{"a": [null]}', remove_empty=>TRUE) AS json_data
+    expected:
+      rows:
+        - ['null']
+  - desc: empty structures are removed for objects but not arrays
+    sql: |
+      SELECT JSON_STRIP_NULLS(
+        JSON '{"a": {"b": {"c": null}}, "d": [null], "e": [], "f": 1}',
+        include_arrays=>FALSE,
+        remove_empty=>TRUE) AS json_data
+    expected:
+      rows:
+        - ['{"d":[null],"e":[],"f":1}']
+  - desc: empty structures are removed for both objects and arrays
+    sql: |
+      SELECT JSON_STRIP_NULLS(
+        JSON '{"a": {"b": {"c": null}}, "d": [null], "e": [], "f": 1}',
+        remove_empty=>TRUE) AS json_data
+    expected:
+      rows:
+        - ['{"f":1}']
+  - desc: a JSON null stays one
+    sql: SELECT JSON_STRIP_NULLS(JSON 'null') AS json_data
+    expected:
+      rows:
+        - ['null']

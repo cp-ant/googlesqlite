@@ -19,7 +19,7 @@ func UNARY_MINUS(x value.Value) (value.Value, error) {
 	switch v := x.(type) {
 	case value.IntValue:
 		if v == value.IntValue(math.MinInt64) {
-			return nil, fmt.Errorf("int64 overflow: -%d", v)
+			return nil, fmt.Errorf("%w: int64 overflow: -%d", value.ErrOutOfRange, v)
 		}
 		return value.IntValue(-v), nil
 	case value.FloatValue:
@@ -42,7 +42,7 @@ func unaryMinusNumeric(v *value.NumericValue) (value.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, fmt.Errorf("BIGNUMERIC overflow: -(%s)", input)
+		return nil, fmt.Errorf("%w: BIGNUMERIC overflow: -(%s)", value.ErrOutOfRange, input)
 	}
 	return &value.NumericValue{Rat: result, IsBigNumeric: v.IsBigNumeric}, nil
 }

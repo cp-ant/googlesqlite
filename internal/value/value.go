@@ -1,6 +1,7 @@
 package value
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -9,6 +10,10 @@ import (
 
 	"github.com/goccy/googlesqlite/internal/intervalvalue"
 )
+
+// ErrOutOfRange is the error of an operation whose result its type cannot
+// hold. The SAFE_ functions return NULL for it.
+var ErrOutOfRange = errors.New("out of range")
 
 type Value interface {
 	Add(Value) (Value, error)

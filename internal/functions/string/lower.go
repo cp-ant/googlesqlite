@@ -1,9 +1,7 @@
 package string
 
 import (
-	"bytes"
 	"fmt"
-	"strings"
 
 	"github.com/goccy/googlesqlite/internal/functions/helper"
 	"github.com/goccy/googlesqlite/internal/value"
@@ -19,13 +17,13 @@ func LOWER(v value.Value) (value.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		return value.StringValue(strings.ToLower(s)), nil
+		return value.StringValue(toLower(s)), nil
 	case value.BytesValue:
 		b, err := v.ToBytes()
 		if err != nil {
 			return nil, err
 		}
-		return value.BytesValue(bytes.ToLower(b)), nil
+		return value.BytesValue(toLowerBytes(b)), nil
 	}
 	return nil, fmt.Errorf("LOWER: value type is must be STRING or BYTES type")
 }

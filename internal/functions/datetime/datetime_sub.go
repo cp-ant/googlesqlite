@@ -12,15 +12,15 @@ import (
 func DATETIME_SUB(t time.Time, v int64, part string) (value.Value, error) {
 	switch part {
 	case "MICROSECOND":
-		return value.DatetimeValue(t.Add(-time.Duration(v) * time.Microsecond)), nil
+		return addDuration(t, -v, time.Microsecond)
 	case "MILLISECOND":
-		return value.DatetimeValue(t.Add(-time.Duration(v) * time.Millisecond)), nil
+		return addDuration(t, -v, time.Millisecond)
 	case "SECOND":
-		return value.DatetimeValue(t.Add(-time.Duration(v) * time.Second)), nil
+		return addDuration(t, -v, time.Second)
 	case "MINUTE":
-		return value.DatetimeValue(t.Add(-time.Duration(v) * time.Minute)), nil
+		return addDuration(t, -v, time.Minute)
 	case "HOUR":
-		return value.DatetimeValue(t.Add(-time.Duration(v) * time.Hour)), nil
+		return addDuration(t, -v, time.Hour)
 	default:
 		date, err := date.DATE_SUB(t, v, part)
 		if err != nil {
